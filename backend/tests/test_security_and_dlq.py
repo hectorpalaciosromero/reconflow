@@ -165,3 +165,65 @@ def test_local_storage_adapter_blocks_path_traversal(tmp_path: Path) -> None:
     adapter = LocalStorageAdapter(str(tmp_path / "vault"))
     with pytest.raises(StorageError):
         adapter.put_object("../../escape.txt", b"bad", "text/plain")
+
+
+def test_ingest_rejects_empty_and_oversized_files(client: TestClient) -> None:
+    empty_res = client.post(
+        "/api/v1/ingest",
+        files={"file": ("empty.xml", b"", "application/xml")},
+        data={"dispatch_workflow": "false"},
+    )
+    assert empty_res.status_code == 400
+    assert empty_res.headers["content-type"].startswith("application/problem+json")
+
+    oversized = b"x" * (10 * 1024 * 1024 + 1)
+    big_res = client.post(
+        "/api/v1/ingest",
+        files={"file": ("huge.pdf", oversized, "application/pdf")},
+        data={"dispatch_workflow": "false"},
+    )
+    assert big_res.status_code == 413
+    assert big_res.headers["content-type"].startswith("application/problem+json")
+
+
+def test_purchase_orders_and_invoice_filters_and_reject_flow(
+    client: TestClient,
+    test_settings: Settings,
+) -> None:
+    po_res = client.get("/api/v1/purchase-orders")
+    assert po_res.status_code == 200
+    po_map = {item["po_number"]: item for item in po_res.json()}
+    assert po_map["PO-2026-1002"]["received_summary"]["SKU-VALVE-40"] == "80"
+
+    invoice_id, token = _create_high_value_review_invoice(client)
+    rejected = client.post(
+        f"/api/v1/invoices/{invoice_id}/decision",
+        json={
+            "token": token,
+            "decision": "REJECT",
+            "approver_id": "tg:9002",
+            "approver_role": "CFO",
+            "comment": "Missing signed delivery manifest",
+        },
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "REJECTED"
+
+    filtered = client.get("/api/v1/invoices", params={"status": "REJECTED"})
+    assert filtered.status_code == 200
+    assert len(filtered.json()) == 1
+    assert filtered.json()[0]["id"] == invoice_id
+
+    # Guard sandbox-token endpoint in production mode
+    from app.config import get_settings
+
+    prod_settings = test_settings.model_copy(
+        update={
+            "app_env": "production",
+            "hmac_secret": "prod_only_hmac_signing_secret_32_bytes_ok",
+        }
+    )
+    client.app.dependency_overrides[get_settings] = lambda: prod_settings  # type: ignore[union-attr]
+    prod_res = client.post(f"/api/v1/invoices/{invoice_id}/sandbox-token")
+    assert prod_res.status_code == 403
+
