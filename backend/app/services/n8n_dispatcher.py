@@ -21,7 +21,7 @@ async def dispatch_to_n8n(
     path = settings.n8n_ingest_webhook_path.strip().lstrip("/")
     url = f"{base}/{path}"
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.post(
                 url,
                 json=payload,

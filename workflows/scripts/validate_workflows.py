@@ -62,6 +62,10 @@ def validate_workflow(path: Path) -> list[str]:
                 f"{path.name}: forbidden node type '{node_type}' in '{name}' "
                 "(workflows must remain stateless without long Wait or legacy Function nodes)"
             )
+        if node_type == "n8n-nodes-base.webhook" and not node.get("webhookId"):
+            errors.append(
+                f"{path.name}: webhook node '{name}' must define explicit 'webhookId' to avoid prefixed paths"
+            )
         if node.get("credentials"):
             errors.append(f"{path.name}: exported workflow must not embed credential IDs in '{name}'")
 

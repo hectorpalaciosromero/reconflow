@@ -10,6 +10,7 @@
   "nodes": [
     {
       "id": "wh-match-trigger",
+      "webhookId": "a1b2c3d4-1002-4000-8000-000000000002",
       "name": "Webhook Match Dispatch",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,

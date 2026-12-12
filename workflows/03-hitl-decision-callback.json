@@ -10,6 +10,7 @@
   "nodes": [
     {
       "id": "wh-callback-trigger",
+      "webhookId": "a1b2c3d4-1003-4000-8000-000000000003",
       "name": "Webhook Decision Callback",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
