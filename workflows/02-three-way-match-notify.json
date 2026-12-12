@@ -1,0 +1,183 @@
+{
+  "name": "02-three-way-match-notify",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "04-dlq-error-handler",
+    "saveExecutionProgress": true
+  },
+  "nodes": [
+    {
+      "id": "wh-match-trigger",
+      "name": "Webhook Match Dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reconflow-match",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "http-call-reconcile",
+      "name": "FastAPI 3-Way Reconcile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/reconcile/' + ($json.body?.invoice_id || $json.invoice_id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-ID",
+              "value": "={{ $json.body?.correlation_id || $json.correlation_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "if-needs-review",
+      "name": "Requires HITL Review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [700, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-needs-review",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "NEEDS_REVIEW",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "code-format-hitl",
+      "name": "Build Signed HITL Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 200],
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst issues = (res.discrepancies || []).join(', ') || 'Above auto-approve limit';\nreturn [{ json: {\n  invoice_id: res.invoice_id,\n  correlation_id: res.correlation_id,\n  required_role: res.required_role,\n  variance_amount: res.variance_amount,\n  computed_total: res.computed_total,\n  text: `ReconFlow Exception Alert\\nInvoice: ${res.invoice_id}\\nCorrelation: ${res.correlation_id}\\nTotal: ${res.computed_total} (Variance: ${res.variance_amount})\\nRequired Role: ${res.required_role}\\nIssues: ${issues}`,\n  approve_callback: JSON.stringify({ action: 'APPROVE', invoice_id: res.invoice_id, token: res.approval_callback_token }),\n  reject_callback: JSON.stringify({ action: 'REJECT', invoice_id: res.invoice_id, token: res.approval_callback_token })\n} }];"
+      }
+    },
+    {
+      "id": "tg-send-hitl",
+      "name": "Send Signed Telegram Card",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1180, 200],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve Exception",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.approve_callback }}"
+                    }
+                  },
+                  {
+                    "text": "Reject Invoice",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.reject_callback }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tg-send-auto",
+      "name": "Notify Auto-Approved",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [940, 420],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ `ReconFlow Auto-Approved\\nInvoice: ${$json.invoice_id}\\nSource: ${$json.extraction_source}\\nTotal: ${$json.computed_total}\\nCorrelation: ${$json.correlation_id}` }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Match Dispatch": {
+      "main": [
+        [
+          {
+            "node": "FastAPI 3-Way Reconcile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FastAPI 3-Way Reconcile": {
+      "main": [
+        [
+          {
+            "node": "Requires HITL Review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Requires HITL Review?": {
+      "main": [
+        [
+          {
+            "node": "Build Signed HITL Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Auto-Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Signed HITL Payload": {
+      "main": [
+        [
+          {
+            "node": "Send Signed Telegram Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

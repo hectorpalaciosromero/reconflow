@@ -1,0 +1,109 @@
+{
+  "name": "01-invoice-ingestion",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "04-dlq-error-handler",
+    "saveExecutionProgress": true
+  },
+  "nodes": [
+    {
+      "id": "wh-ingest-trigger",
+      "name": "Webhook Invoice Ingest",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reconflow-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-extract-headers",
+      "name": "Normalize Claim-Check Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst headers = $input.first().json.headers || {};\nconst correlationId = body.correlation_id || headers['x-correlation-id'] || `rf-n8n-${Date.now()}`;\nreturn [{ json: { invoice_id: body.invoice_id, file_hash: body.file_hash, storage_uri: body.storage_uri, filename: body.filename, content_type: body.content_type, correlation_id: correlationId } }];"
+      }
+    },
+    {
+      "id": "http-dispatch-match",
+      "name": "Trigger 3-Way Match Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_WEBHOOK_BASE_URL || 'http://n8n-main:5678') + '/webhook/reconflow-match' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-ID",
+              "value": "={{ $json.correlation_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ invoice_id: $json.invoice_id, storage_uri: $json.storage_uri, file_hash: $json.file_hash, correlation_id: $json.correlation_id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "wh-ingest-response",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: true, invoice_id: $('Normalize Claim-Check Metadata').item.json.invoice_id, correlation_id: $('Normalize Claim-Check Metadata').item.json.correlation_id }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Invoice Ingest": {
+      "main": [
+        [
+          {
+            "node": "Normalize Claim-Check Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Claim-Check Metadata": {
+      "main": [
+        [
+          {
+            "node": "Trigger 3-Way Match Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger 3-Way Match Workflow": {
+      "main": [
+        [
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "invoice_number": "F002-000881",
+  "po_number": "PO-2026-1002",
+  "supplier_tax_id": "20559876543",
+  "currency": "USD",
+  "items": [
+    {
+      "sku": "SKU-VALVE-40",
+      "description": "Pneumatic Control Valve 40mm",
+      "quantity": "100",
+      "unit_price": "45.00",
+      "line_total": "4500.00"
+    }
+  ],
+  "subtotal_amount": "4500.00",
+  "tax_amount": "810.00",
+  "total_amount": "5310.00",
+  "extraction_source": "GEMINI_FALLBACK"
+}

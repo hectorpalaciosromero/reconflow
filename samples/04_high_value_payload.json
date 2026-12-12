@@ -1,0 +1,19 @@
+{
+  "invoice_number": "F003-000501",
+  "po_number": "PO-2026-1003",
+  "supplier_tax_id": "20441122334",
+  "currency": "USD",
+  "items": [
+    {
+      "sku": "SKU-PLC-MOD9",
+      "description": "Modular Safety PLC Controller",
+      "quantity": "10",
+      "unit_price": "1000.00",
+      "line_total": "10000.00"
+    }
+  ],
+  "subtotal_amount": "10000.00",
+  "tax_amount": "1800.00",
+  "total_amount": "11800.00",
+  "extraction_source": "GEMINI_FALLBACK"
+}

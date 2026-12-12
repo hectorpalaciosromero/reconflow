@@ -1,0 +1,99 @@
+{
+  "name": "04-dlq-error-handler",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "err-trigger",
+      "name": "Global Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300],
+      "parameters": {}
+    },
+    {
+      "id": "code-normalize-err",
+      "name": "Extract Failure Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\nconst exec = err.execution || {};\nconst wf = err.workflow || {};\nreturn [{ json: {\n  invoice_id: null,\n  correlation_id: exec.id ? `rf-dlq-${exec.id}` : `rf-dlq-${Date.now()}`,\n  workflow_name: wf.name || 'unknown-workflow',\n  failed_node: exec.lastNodeExecuted || 'unknown-node',\n  error_message: (exec.error && exec.error.message) ? exec.error.message : 'Unhandled workflow execution error',\n  raw_payload: { execution_id: exec.id || null, mode: exec.mode || null, url: exec.url || null }\n} }];"
+      }
+    },
+    {
+      "id": "http-persist-dlq",
+      "name": "Persist to PostgreSQL DLQ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/dlq' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-ID",
+              "value": "={{ $json.correlation_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "tg-alert-dlq",
+      "name": "Alert Ops Channel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [960, 300],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ `ReconFlow DLQ Event Captured\\nWorkflow: ${$json.workflow_name}\\nNode: ${$json.failed_node}\\nCorrelation: ${$json.correlation_id}\\nError: ${$json.error_message}` }}"
+      }
+    }
+  ],
+  "connections": {
+    "Global Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Failure Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Failure Context": {
+      "main": [
+        [
+          {
+            "node": "Persist to PostgreSQL DLQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist to PostgreSQL DLQ": {
+      "main": [
+        [
+          {
+            "node": "Alert Ops Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
