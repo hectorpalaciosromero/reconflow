@@ -10,7 +10,7 @@
       "name": "Global Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
-      "position": [220, 300],
+      "position": [200, 300],
       "parameters": {}
     },
     {
@@ -18,7 +18,7 @@
       "name": "Extract Failure Context",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [460, 300],
+      "position": [440, 300],
       "parameters": {
         "jsCode": "const err = $input.first().json;\nconst exec = err.execution || {};\nconst wf = err.workflow || {};\nreturn [{ json: {\n  invoice_id: null,\n  correlation_id: exec.id ? `rf-dlq-${exec.id}` : `rf-dlq-${Date.now()}`,\n  workflow_name: wf.name || 'unknown-workflow',\n  failed_node: exec.lastNodeExecuted || 'unknown-node',\n  error_message: (exec.error && exec.error.message) ? exec.error.message : 'Unhandled workflow execution error',\n  raw_payload: { execution_id: exec.id || null, mode: exec.mode || null, url: exec.url || null }\n} }];"
       }
@@ -28,7 +28,7 @@
       "name": "Persist to PostgreSQL DLQ",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [720, 300],
+      "position": [680, 300],
       "parameters": {
         "method": "POST",
         "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/dlq' }}",
@@ -50,14 +50,59 @@
       }
     },
     {
-      "id": "tg-alert-dlq",
-      "name": "Alert Ops Channel",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [960, 300],
+      "id": "if-tg-dlq",
+      "name": "Telegram Configured (DLQ)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 300],
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "={{ `ReconFlow DLQ Event Captured\\nWorkflow: ${$json.workflow_name}\\nNode: ${$json.failed_node}\\nCorrelation: ${$json.correlation_id}\\nError: ${$json.error_message}` }}"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-tg-dlq",
+              "leftValue": "={{ Boolean($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "http-tg-dlq",
+      "name": "Alert Ops Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: `ReconFlow DLQ Event Captured\\nWorkflow: ${$json.workflow_name}\\nNode: ${$json.failed_node}\\nCorrelation: ${$json.correlation_id}\\nError: ${$json.error_message}` }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "code-dlq-done",
+      "name": "Complete DLQ Persistence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 380],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: { dlq_id: item.id, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
       }
     }
   ],
@@ -88,7 +133,25 @@
       "main": [
         [
           {
+            "node": "Telegram Configured (DLQ)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Configured (DLQ)?": {
+      "main": [
+        [
+          {
             "node": "Alert Ops Channel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Complete DLQ Persistence",
             "type": "main",
             "index": 0
           }

@@ -12,7 +12,7 @@
       "name": "Webhook Match Dispatch",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300],
+      "position": [200, 300],
       "parameters": {
         "httpMethod": "POST",
         "path": "reconflow-match",
@@ -25,7 +25,7 @@
       "name": "FastAPI 3-Way Reconcile",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [460, 300],
+      "position": [440, 300],
       "parameters": {
         "method": "POST",
         "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/reconcile/' + ($json.body?.invoice_id || $json.invoice_id) }}",
@@ -48,7 +48,7 @@
       "name": "Requires HITL Review?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [700, 300],
+      "position": [680, 300],
       "parameters": {
         "conditions": {
           "options": {
@@ -76,54 +76,121 @@
       "name": "Build Signed HITL Payload",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [940, 200],
+      "position": [920, 180],
       "parameters": {
-        "jsCode": "const res = $input.first().json;\nconst issues = (res.discrepancies || []).join(', ') || 'Above auto-approve limit';\nreturn [{ json: {\n  invoice_id: res.invoice_id,\n  correlation_id: res.correlation_id,\n  required_role: res.required_role,\n  variance_amount: res.variance_amount,\n  computed_total: res.computed_total,\n  text: `ReconFlow Exception Alert\\nInvoice: ${res.invoice_id}\\nCorrelation: ${res.correlation_id}\\nTotal: ${res.computed_total} (Variance: ${res.variance_amount})\\nRequired Role: ${res.required_role}\\nIssues: ${issues}`,\n  approve_callback: JSON.stringify({ action: 'APPROVE', invoice_id: res.invoice_id, token: res.approval_callback_token }),\n  reject_callback: JSON.stringify({ action: 'REJECT', invoice_id: res.invoice_id, token: res.approval_callback_token })\n} }];"
+        "jsCode": "const res = $input.first().json;\nconst issues = (res.discrepancies || []).join(', ') || 'Above auto-approve limit';\nconst tgEnabled = Boolean($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID);\nreturn [{ json: {\n  invoice_id: res.invoice_id,\n  correlation_id: res.correlation_id,\n  required_role: res.required_role,\n  variance_amount: res.variance_amount,\n  computed_total: res.computed_total,\n  telegram_enabled: tgEnabled,\n  telegram_body: {\n    chat_id: $env.TELEGRAM_CHAT_ID || '',\n    text: `ReconFlow Exception Alert\\nInvoice: ${res.invoice_id}\\nCorrelation: ${res.correlation_id}\\nTotal: ${res.computed_total} (Variance: ${res.variance_amount})\\nRequired Role: ${res.required_role}\\nIssues: ${issues}`,\n    reply_markup: {\n      inline_keyboard: [[ \n        { text: 'Approve Exception', callback_data: JSON.stringify({ action: 'APPROVE', invoice_id: res.invoice_id, token: res.approval_callback_token }) },\n        { text: 'Reject Invoice', callback_data: JSON.stringify({ action: 'REJECT', invoice_id: res.invoice_id, token: res.approval_callback_token }) }\n      ]]\n    }\n  }\n} }];"
       }
     },
     {
-      "id": "tg-send-hitl",
-      "name": "Send Signed Telegram Card",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [1180, 200],
+      "id": "if-tg-hitl",
+      "name": "Telegram Configured (HITL)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1160, 180],
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "={{ $json.text }}",
-        "replyMarkup": "inlineKeyboard",
-        "inlineKeyboard": {
-          "rows": [
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
             {
-              "row": {
-                "buttons": [
-                  {
-                    "text": "Approve Exception",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.approve_callback }}"
-                    }
-                  },
-                  {
-                    "text": "Reject Invoice",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.reject_callback }}"
-                    }
-                  }
-                ]
+              "id": "cond-tg-hitl",
+              "leftValue": "={{ $json.telegram_enabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
-          ]
+          ],
+          "combinator": "and"
         }
       }
     },
     {
-      "id": "tg-send-auto",
-      "name": "Notify Auto-Approved",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [940, 420],
+      "id": "http-tg-hitl",
+      "name": "Send Signed Telegram Card",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1400, 100],
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "={{ `ReconFlow Auto-Approved\\nInvoice: ${$json.invoice_id}\\nSource: ${$json.extraction_source}\\nTotal: ${$json.computed_total}\\nCorrelation: ${$json.correlation_id}` }}"
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.telegram_body) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "code-skip-hitl",
+      "name": "Skip Telegram (HITL Console Only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 260],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: { status: 'NEEDS_REVIEW', invoice_id: item.invoice_id, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
+      }
+    },
+    {
+      "id": "if-tg-auto",
+      "name": "Telegram Configured (Auto)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 440],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-tg-auto",
+              "leftValue": "={{ Boolean($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "http-tg-auto",
+      "name": "Notify Auto-Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 380],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: `ReconFlow Auto-Approved\\nInvoice: ${$json.invoice_id}\\nSource: ${$json.extraction_source}\\nTotal: ${$json.computed_total}\\nCorrelation: ${$json.correlation_id}` }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "code-skip-auto",
+      "name": "Complete Auto-Approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 520],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: { status: item.status, invoice_id: item.invoice_id, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
       }
     }
   ],
@@ -161,7 +228,7 @@
         ],
         [
           {
-            "node": "Notify Auto-Approved",
+            "node": "Telegram Configured (Auto)?",
             "type": "main",
             "index": 0
           }
@@ -172,7 +239,43 @@
       "main": [
         [
           {
+            "node": "Telegram Configured (HITL)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Configured (HITL)?": {
+      "main": [
+        [
+          {
             "node": "Send Signed Telegram Card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Telegram (HITL Console Only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Configured (Auto)?": {
+      "main": [
+        [
+          {
+            "node": "Notify Auto-Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Complete Auto-Approval",
             "type": "main",
             "index": 0
           }

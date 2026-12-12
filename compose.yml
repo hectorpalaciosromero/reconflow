@@ -86,7 +86,7 @@ services:
       - reconflow-net
 
   n8n-main:
-    image: ${N8N_IMAGE:-n8nio/n8n:3.6.2}
+    image: ${N8N_IMAGE:-n8nio/n8n:stable}
     restart: unless-stopped
     mem_limit: 512m
     environment:
@@ -94,6 +94,8 @@ services:
       N8N_PORT: 5678
       N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
       WEBHOOK_URL: http://localhost:5678/
+      N8N_WEBHOOK_URL: http://localhost:5678/
+      N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n-main:5678}
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-changeme_32_char_n8n_encryption_key}
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
@@ -106,11 +108,13 @@ services:
       QUEUE_BULL_REDIS_HOST: redis
       QUEUE_BULL_REDIS_PORT: 6379
       N8N_REDIS_KEY_PREFIX: reconflow
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
       RECONFLOW_BACKEND_URL: http://backend:8000
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SUPPLIER_NOTIFY_WEBHOOK_URL: ${SUPPLIER_NOTIFY_WEBHOOK_URL:-}
     ports:
       - "${N8N_PORT:-5678}:5678"
     volumes:
@@ -130,12 +134,13 @@ services:
       - reconflow-net
 
   n8n-worker:
-    image: ${N8N_IMAGE:-n8nio/n8n:3.6.2}
+    image: ${N8N_IMAGE:-n8nio/n8n:stable}
     restart: unless-stopped
     mem_limit: 384m
     command: worker
     environment:
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-changeme_32_char_n8n_encryption_key}
+      N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n-main:5678}
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: 5432
@@ -147,11 +152,13 @@ services:
       QUEUE_BULL_REDIS_HOST: redis
       QUEUE_BULL_REDIS_PORT: 6379
       N8N_REDIS_KEY_PREFIX: reconflow
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       QUEUE_HEALTH_CHECK_ACTIVE: "true"
       QUEUE_HEALTH_CHECK_PORT: 5678
       RECONFLOW_BACKEND_URL: http://backend:8000
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SUPPLIER_NOTIFY_WEBHOOK_URL: ${SUPPLIER_NOTIFY_WEBHOOK_URL:-}
     depends_on:
       postgres:
         condition: service_healthy

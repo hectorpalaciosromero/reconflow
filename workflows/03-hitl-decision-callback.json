@@ -12,7 +12,7 @@
       "name": "Webhook Decision Callback",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300],
+      "position": [200, 300],
       "parameters": {
         "httpMethod": "POST",
         "path": "reconflow-hitl-callback",
@@ -25,7 +25,7 @@
       "name": "Parse Approver Identity",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [460, 300],
+      "position": [440, 300],
       "parameters": {
         "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst payload = typeof raw.callback_data === 'string' ? JSON.parse(raw.callback_data) : raw;\nreturn [{ json: {\n  invoice_id: payload.invoice_id,\n  decision: payload.action || payload.decision,\n  token: payload.token,\n  approver_id: String(raw.approver_id || raw.from_id || 'tg:operator'),\n  approver_role: String(raw.approver_role || 'FINANCE_MANAGER'),\n  comment: String(raw.comment || 'Decision submitted via HITL callback'),\n  correlation_id: String(raw.correlation_id || `rf-hitl-${Date.now()}`)\n} }];"
       }
@@ -35,7 +35,7 @@
       "name": "FastAPI Atomic Decision",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [720, 300],
+      "position": [680, 300],
       "parameters": {
         "method": "POST",
         "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/invoices/' + $json.invoice_id + '/decision' }}",
@@ -61,7 +61,7 @@
       "name": "Was Rejected?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [960, 300],
+      "position": [920, 300],
       "parameters": {
         "conditions": {
           "options": {
@@ -85,14 +85,124 @@
       }
     },
     {
-      "id": "tg-confirm-decision",
-      "name": "Confirm Decision in Channel",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [1200, 300],
+      "id": "if-supplier-webhook",
+      "name": "Supplier Webhook Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1160, 180],
       "parameters": {
-        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "={{ `ReconFlow Decision Recorded\\nInvoice: ${$json.invoice_id}\\nStatus: ${$json.status}\\nActor: ${$json.actor}\\nCorrelation: ${$json.correlation_id}` }}"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-supplier-url",
+              "leftValue": "={{ Boolean($env.SUPPLIER_NOTIFY_WEBHOOK_URL) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "http-notify-supplier",
+      "name": "Notify Supplier Rejection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1400, 100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPLIER_NOTIFY_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Correlation-ID",
+              "value": "={{ $json.correlation_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'INVOICE_REJECTED', invoice_id: $json.invoice_id, actor: $json.actor, correlation_id: $json.correlation_id }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "code-prepare-confirmation",
+      "name": "Format Channel Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1640, 300],
+      "parameters": {
+        "jsCode": "const dec = $('FastAPI Atomic Decision').item.json;\nreturn [{ json: {\n  invoice_id: dec.invoice_id,\n  status: dec.status,\n  actor: dec.actor,\n  correlation_id: dec.correlation_id,\n  telegram_enabled: Boolean($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID),\n  text: `ReconFlow Decision Recorded\\nInvoice: ${dec.invoice_id}\\nStatus: ${dec.status}\\nActor: ${dec.actor}\\nCorrelation: ${dec.correlation_id}`\n} }];"
+      }
+    },
+    {
+      "id": "if-tg-confirm",
+      "name": "Telegram Configured (Decision)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1880, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-tg-dec",
+              "leftValue": "={{ $json.telegram_enabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "http-tg-confirm",
+      "name": "Confirm Decision in Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2120, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "code-decision-done",
+      "name": "Complete Decision Flow",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2120, 380],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: { status: item.status, invoice_id: item.invoice_id, actor: item.actor, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
       }
     }
   ],
@@ -134,6 +244,64 @@
       "main": [
         [
           {
+            "node": "Supplier Webhook Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Channel Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supplier Webhook Configured?": {
+      "main": [
+        [
+          {
+            "node": "Notify Supplier Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Channel Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Supplier Rejection": {
+      "main": [
+        [
+          {
+            "node": "Format Channel Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Channel Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Telegram Configured (Decision)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Configured (Decision)?": {
+      "main": [
+        [
+          {
             "node": "Confirm Decision in Channel",
             "type": "main",
             "index": 0
@@ -141,7 +309,7 @@
         ],
         [
           {
-            "node": "Confirm Decision in Channel",
+            "node": "Complete Decision Flow",
             "type": "main",
             "index": 0
           }

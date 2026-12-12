@@ -1,4 +1,4 @@
-"""Validate exported n8n workflow definitions for structural integrity and secret hygiene."""
+"""Validate exported n8n workflow definitions for structural integrity, graph links and secret hygiene."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ FORBIDDEN_NODE_TYPES = {
 SECRET_PATTERNS = [
     re.compile(r"\bAIza[0-9A-Za-z\-_]{35}\b"),
     re.compile(r"\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,})\b"),
-    re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"),  # Telegram Bot Token
+    re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 ]
 
@@ -49,15 +49,33 @@ def validate_workflow(path: Path) -> list[str]:
         errors.append(f"{path.name}: must define at least one node")
         return errors
 
+    node_names: set[str] = set()
     for node in nodes:
+        name = str(node.get("name", ""))
+        if name in node_names:
+            errors.append(f"{path.name}: duplicate node name '{name}'")
+        node_names.add(name)
+
         node_type = node.get("type", "")
         if node_type in FORBIDDEN_NODE_TYPES:
             errors.append(
-                f"{path.name}: forbidden node type '{node_type}' in '{node.get('name')}' "
+                f"{path.name}: forbidden node type '{node_type}' in '{name}' "
                 "(workflows must remain stateless without long Wait or legacy Function nodes)"
             )
         if node.get("credentials"):
-            errors.append(f"{path.name}: exported workflow must not embed credential IDs in '{node.get('name')}'")
+            errors.append(f"{path.name}: exported workflow must not embed credential IDs in '{name}'")
+
+    connections = data.get("connections", {})
+    if isinstance(connections, dict):
+        for source_name, outputs in connections.items():
+            if source_name not in node_names:
+                errors.append(f"{path.name}: connection source '{source_name}' does not match any node")
+            for branch_list in (outputs or {}).values():
+                for group in branch_list or []:
+                    for edge in group or []:
+                        target = edge.get("node", "")
+                        if target not in node_names:
+                            errors.append(f"{path.name}: connection target '{target}' does not match any node")
 
     if path.name != "04-dlq-error-handler.json":
         error_wf = data.get("settings", {}).get("errorWorkflow")
