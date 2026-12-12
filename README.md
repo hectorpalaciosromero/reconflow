@@ -1,0 +1,78 @@
+# ReconFlow — Event-Driven 3-Way Match & Document Reconciliation Engine
+
+ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Goods Receipt vs. Invoice**) using **n8n in Queue Mode** for asynchronous orchestration and **FastAPI + PostgreSQL** as the deterministic accounting core, backed by a **Next.js 16** traceability console.
+
+---
+
+## Architecture & Responsibility Boundaries
+
+```text
+[Email / Webhook / Next.js 16 BFF Console]
+        │  binary + X-Correlation-ID
+        ▼
+[FastAPI Ingest Gateway] ──► StoragePort (Local dev | MinIO S3 prod)
+        │  SHA-256 deduplication + Claim-Check URI
+        ▼
+[n8n Queue Mode: main + Redis + worker] ──(lightweight JSON metadata only)
+   ├── 01-invoice-ingestion     ──► UBL XML deterministic parser ($0) | Gemini PDF fallback
+   ├── 02-three-way-match       ──► FastAPI Decimal engine (PO vs Goods Receipt vs Invoice)
+   │      ├── Exact / <= limit  ──► AUTO_APPROVED + audit log
+   │      └── Mismatch / > max  ──► NEEDS_REVIEW + HMAC-SHA256 Telegram card
+   ├── 03-hitl-decision         ──► Signed callback (HMAC + nonce + role limit) -> atomic UPDATE
+   └── 04-dlq-error-handler     ──► Error Trigger -> dead_letter_events + replay endpoint
+```
+
+### Core Engineering Trade-offs
+
+1. **No long-lived n8n `Wait` nodes**: Workflow runs are stateless and short-lived. Pending exceptions transition to `NEEDS_REVIEW` in PostgreSQL; human approvals trigger a separate signed callback (`UPDATE ... WHERE status = 'NEEDS_REVIEW'`), preventing zombie executions or duplicate approvals across container restarts.
+2. **XML first, LLM strictly as fallback**: Electronic UBL XML invoices are parsed deterministically at zero token cost. Gemini (`Structured Output`) is invoked only for unstructured PDFs/images, and every extracted payload is still audited line-by-line with `Decimal` arithmetic in FastAPI.
+3. **HMAC-SHA256 + Single-Use Nonce + Role Ceilings**: Interactive approval buttons carry signed payloads with expiration, single-use database nonces, and approver amount ceilings.
+4. **Claim-Check Storage (`StoragePort`)**: Raw files are persisted immediately to disk (`dev`) or MinIO S3 (`--profile prod`); only SHA-256 hashes and storage URIs travel across Redis queues.
+
+---
+
+## Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Orchestration** | n8n (`EXECUTIONS_MODE=queue`), Redis 7 |
+| **Core Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, `Decimal`, RFC 9457 (`ProblemDetail`) |
+| **Database** | PostgreSQL 16 (shared instance, isolated `public` and `n8n` schemas) |
+| **Object Storage** | `StoragePort` (`LocalStorageAdapter` default, `S3StorageAdapter` / MinIO under `--profile prod`) |
+| **Traceability Console** | Next.js 16 (App Router, `standalone`), React 19, TypeScript 5, Tailwind CSS v4 |
+| **CI/CD** | GitHub Actions (`pytest` + Postgres 16, workflow secret/structure validation, Next.js build) |
+
+---
+
+## Quickstart
+
+### 1. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+### 2. Start the stack (default local profile)
+
+```bash
+docker compose up -d --build
+```
+
+Services:
+- Traceability Console: `http://localhost:3000`
+- FastAPI OpenAPI Docs: `http://localhost:8000/docs`
+- n8n Editor & Workflows: `http://localhost:5678`
+
+To include MinIO S3 object storage (`--profile prod`):
+
+```bash
+STORAGE_BACKEND=s3 docker compose --profile prod up -d --build
+```
+
+### 3. Import workflows & test samples
+
+Import the 4 sanitized workflows from `workflows/*.json` in n8n and fire the sample scenarios in `samples/`:
+1. `samples/01_clean_invoice.xml` — UBL XML matching `PO-2026-1001` & `GR-2026-1001` (`AUTO_APPROVED`, zero LLM tokens).
+2. `samples/02_qty_mismatch_invoice.pdf` — Billed 100 units vs. 80 received on `GR-2026-1002` (`NEEDS_REVIEW` + signed HITL card).
+3. Resubmit `01_clean_invoice.xml` — Blocked immediately (`409 Conflict`) via `SHA-256` idempotency.
+4. `samples/03_math_hallucination_payload.json` — Line total mismatch rejected (`422 ProblemDetail`) and routed to DLQ if dispatched via async pipeline.
