@@ -88,12 +88,12 @@ services:
   n8n-main:
     image: ${N8N_IMAGE:-n8nio/n8n:stable}
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 1024m
     environment:
+      NODE_OPTIONS: "--max-old-space-size=640"
       N8N_HOST: ${N8N_HOST:-localhost}
       N8N_PORT: 5678
       N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
-      WEBHOOK_URL: http://localhost:5678/
       N8N_WEBHOOK_URL: http://localhost:5678/
       N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n-main:5678}
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-changeme_32_char_n8n_encryption_key}
@@ -129,6 +129,7 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz || exit 1"]
       interval: 10s
       timeout: 5s
+      start_period: 30s
       retries: 10
     networks:
       - reconflow-net
@@ -136,9 +137,10 @@ services:
   n8n-worker:
     image: ${N8N_IMAGE:-n8nio/n8n:stable}
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 768m
     command: worker
     environment:
+      NODE_OPTIONS: "--max-old-space-size=448"
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-changeme_32_char_n8n_encryption_key}
       N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n-main:5678}
       DB_TYPE: postgresdb
