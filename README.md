@@ -1,5 +1,7 @@
 # ReconFlow — Event-Driven 3-Way Match & Document Reconciliation Engine
 
+[![CI](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml)
+
 ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Goods Receipt vs. Invoice**) using **n8n in Queue Mode** for asynchronous orchestration and **FastAPI + PostgreSQL** as the deterministic accounting core, backed by a **Next.js 16** traceability console.
 
 ---
@@ -71,7 +73,15 @@ STORAGE_BACKEND=s3 docker compose --profile prod up -d --build
 
 ### 3. Import workflows & test samples
 
-Import the 4 sanitized workflows from `workflows/*.json` in n8n and fire the sample scenarios in `samples/`:
+Import the 4 sanitized workflows from `workflows/*.json` into `n8n-main` (after completing initial owner setup in `http://localhost:5678`):
+
+```bash
+make import-workflows
+```
+
+Telegram notifications (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`) and supplier rejection callbacks (`SUPPLIER_NOTIFY_WEBHOOK_URL`) are guarded by environment checks in the workflows and skip cleanly when omitted locally.
+
+Fire the sample scenarios in `samples/`:
 1. `samples/01_clean_invoice.xml` — UBL XML matching `PO-2026-1001` & `GR-2026-1001` (`AUTO_APPROVED`, zero LLM tokens).
 2. `samples/02_qty_mismatch_invoice.pdf` — Billed 100 units vs. 80 received on `GR-2026-1002` (`NEEDS_REVIEW` + signed HITL card).
 3. Resubmit `01_clean_invoice.xml` — Blocked immediately (`409 Conflict`) via `SHA-256` idempotency.

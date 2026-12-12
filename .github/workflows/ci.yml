@@ -66,9 +66,10 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      - name: Typecheck, lint and build Next.js console
+      - name: Typecheck, lint, test and build Next.js console
         working-directory: frontend
         run: |
           npx tsc --noEmit
           npm run lint
+          npm test
           npm run build
