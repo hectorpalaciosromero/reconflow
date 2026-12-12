@@ -40,7 +40,7 @@ def validate_workflow(path: Path) -> list[str]:
     except json.JSONDecodeError as exc:
         return [f"{path.name}: invalid JSON ({exc})"]
 
-    for field in ("name", "nodes", "connections"):
+    for field in ("id", "name", "nodes", "connections"):
         if field not in data:
             errors.append(f"{path.name}: missing required top-level key '{field}'")
 

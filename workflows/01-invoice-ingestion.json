@@ -1,4 +1,5 @@
 {
+  "id": "01-invoice-ingestion",
   "name": "01-invoice-ingestion",
   "active": false,
   "settings": {

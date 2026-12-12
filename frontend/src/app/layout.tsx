@@ -18,6 +18,12 @@ export const metadata: Metadata = {
   title: "ReconFlow — 3-Way Invoice Reconciliation Console",
   description:
     "Event-driven 3-way match traceability console for Purchase Orders, Goods Receipts, and Invoices orchestrated via n8n Queue Mode and FastAPI.",
+  openGraph: {
+    title: "ReconFlow — 3-Way Invoice Reconciliation Console",
+    description:
+      "Event-driven 3-way match reconciliation engine with n8n Queue Mode, FastAPI Decimal core, signed HITL approvals, and DLQ replay.",
+    type: "website",
+  },
   icons: {
     icon: "/icon.svg",
   },

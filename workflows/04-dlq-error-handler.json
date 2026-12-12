@@ -1,4 +1,5 @@
 {
+  "id": "04-dlq-error-handler",
   "name": "04-dlq-error-handler",
   "active": false,
   "settings": {

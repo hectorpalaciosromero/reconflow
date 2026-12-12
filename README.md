@@ -79,6 +79,12 @@ Import the 4 sanitized workflows from `workflows/*.json` into `n8n-main` (after 
 make import-workflows
 ```
 
+On Windows PowerShell without `make`:
+
+```powershell
+.\workflows\scripts\import_workflows.ps1
+```
+
 Telegram notifications (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`) and supplier rejection callbacks (`SUPPLIER_NOTIFY_WEBHOOK_URL`) are guarded by environment checks in the workflows and skip cleanly when omitted locally.
 
 Fire the sample scenarios in `samples/`:
@@ -86,3 +92,49 @@ Fire the sample scenarios in `samples/`:
 2. `samples/02_qty_mismatch_invoice.pdf` — Billed 100 units vs. 80 received on `GR-2026-1002` (`NEEDS_REVIEW` + signed HITL card).
 3. Resubmit `01_clean_invoice.xml` — Blocked immediately (`409 Conflict`) via `SHA-256` idempotency.
 4. `samples/03_math_hallucination_payload.json` — Line total mismatch rejected (`422 ProblemDetail`) and routed to DLQ if dispatched via async pipeline.
+
+---
+
+## API Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/health` | Database connectivity and storage adapter status |
+| `GET` | `/api/v1/purchase-orders` | Seeded Purchase Orders with aggregated Goods Receipt totals |
+| `POST` | `/api/v1/ingest` | Multipart upload, `SHA-256` deduplication, `StoragePort` Claim-Check, n8n dispatch |
+| `POST` | `/api/v1/reconcile/{invoice_id}` | UBL XML / Gemini extraction, `Decimal` math audit, 3-way match engine |
+| `GET` | `/api/v1/invoices` | Filterable invoice ledger (`status`, `correlation_id`) |
+| `GET` | `/api/v1/invoices/{invoice_id}` | Full 3-way line breakdown and immutable audit timeline |
+| `POST` | `/api/v1/invoices/{invoice_id}/decision` | Signed HITL transition (`HMAC-SHA256` + single-use nonce + role ceiling) |
+| `GET` / `POST` | `/api/v1/dlq` | Inspect or persist failed n8n workflow payloads |
+| `POST` | `/api/v1/dlq/{event_id}/replay` | Re-dispatch DLQ payload and increment replay counter |
+
+---
+
+## Repository Structure
+
+```text
+reconflow/
+├── backend/       # FastAPI, SQLAlchemy 2.0, Alembic migrations, Decimal engine, pytest suite
+├── frontend/      # Next.js 16 standalone Traceability Console, BFF proxy, Sandbox engine
+├── workflows/     # 4 stateless n8n workflow JSONs, structural/secret validator, import scripts
+├── samples/       # Real UBL XML, PDF mismatch invoice, JSON hallucination payload & runner
+├── docker/        # PostgreSQL schema bootstrap (isolated public + n8n schemas)
+├── compose.yml    # Postgres, Redis, Backend, n8n-main, n8n-worker, Frontend (+ prod MinIO)
+└── .github/       # CI workflow (Postgres 16 migrations + pytest, workflow check, Next.js build)
+```
+
+---
+
+## Verification
+
+```bash
+# Backend unit & API suite
+cd backend && pytest -v
+
+# n8n workflow integrity & secret scan
+python workflows/scripts/validate_workflows.py
+
+# Frontend tests, typecheck, lint & standalone build
+cd frontend && npm test && npx tsc --noEmit && npm run lint && npm run build
+```
