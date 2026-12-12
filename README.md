@@ -1,6 +1,9 @@
 # ReconFlow — Event-Driven 3-Way Match & Document Reconciliation Engine
 
 [![CI](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel_Sandbox-000000?logo=vercel)](https://reconflow-flame.vercel.app)
+
+> **Interactive Console (Sandbox Mode):** [https://reconflow-flame.vercel.app](https://reconflow-flame.vercel.app) — test all 4 reconciliation scenarios, signed HITL approvals, and DLQ replay directly in the browser without local setup.
 
 ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Goods Receipt vs. Invoice**) using **n8n in Queue Mode** for asynchronous orchestration and **FastAPI + PostgreSQL** as the deterministic accounting core, backed by a **Next.js 16** traceability console.
 
