@@ -1,0 +1,346 @@
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+import uuid
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.errors import (
+    InvalidApprovalTokenError,
+    MathValidationError,
+    NotFoundError,
+    StateConflictError,
+)
+from app.logging_config import correlation_id_var
+from app.models import (
+    ApprovalToken,
+    GoodsReceipt,
+    Invoice,
+    PurchaseOrder,
+    ReconciliationAudit,
+)
+from app.schemas import (
+    DecisionResponse,
+    ExtractedInvoicePayload,
+    LineMatchDetail,
+    ReconcileResult,
+    SignedDecisionRequest,
+)
+from app.services.hmac_tokens import (
+    assert_role_authorized,
+    create_signed_token,
+    verify_signed_token,
+)
+
+CENT = Decimal("0.01")
+
+
+def _q(value: Decimal) -> Decimal:
+    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def verify_invoice_math(payload: ExtractedInvoicePayload) -> None:
+    """Reject LLM math hallucinations or malformed invoices before 3-way matching."""
+    computed_subtotal = Decimal("0.00")
+    for item in payload.items:
+        expected_line = _q(item.quantity * item.unit_price)
+        reported_line = _q(item.line_total)
+        if abs(expected_line - reported_line) > CENT:
+            raise MathValidationError(
+                detail=(
+                    f"Line item '{item.sku}' math mismatch: "
+                    f"{item.quantity} x {item.unit_price} = {expected_line}, reported {reported_line}"
+                ),
+                expected=str(expected_line),
+                reported=str(reported_line),
+            )
+        computed_subtotal += reported_line
+
+    computed_subtotal = _q(computed_subtotal)
+    reported_subtotal = _q(payload.subtotal_amount)
+    if abs(computed_subtotal - reported_subtotal) > CENT:
+        raise MathValidationError(
+            detail=f"Invoice subtotal mismatch: sum of lines is {computed_subtotal}, reported {reported_subtotal}",
+            expected=str(computed_subtotal),
+            reported=str(reported_subtotal),
+        )
+
+    expected_total = _q(computed_subtotal + _q(payload.tax_amount))
+    reported_total = _q(payload.total_amount)
+    if abs(expected_total - reported_total) > CENT:
+        raise MathValidationError(
+            detail=f"Invoice total mismatch: subtotal + tax = {expected_total}, reported {reported_total}",
+            expected=str(expected_total),
+            reported=str(reported_total),
+        )
+
+
+def _aggregate_received_quantities(receipts: list[GoodsReceipt]) -> dict[str, Decimal]:
+    totals: dict[str, Decimal] = {}
+    for receipt in receipts:
+        for entry in receipt.received_items:
+            sku = str(entry["sku"])
+            qty = Decimal(str(entry["quantity"]))
+            totals[sku] = totals.get(sku, Decimal("0")) + qty
+    return totals
+
+
+def _index_po_items(po: PurchaseOrder) -> dict[str, dict[str, Decimal]]:
+    indexed: dict[str, dict[str, Decimal]] = {}
+    for entry in po.expected_items:
+        sku = str(entry["sku"])
+        indexed[sku] = {
+            "quantity": Decimal(str(entry["quantity"])),
+            "unit_price": Decimal(str(entry["unit_price"])),
+        }
+    return indexed
+
+
+def record_audit(
+    db: Session,
+    *,
+    invoice_id: uuid.UUID,
+    stage: str,
+    actor: str,
+    action: str,
+    details: dict[str, Any],
+    correlation_id: str | None = None,
+) -> None:
+    entry = ReconciliationAudit(
+        invoice_id=invoice_id,
+        correlation_id=correlation_id or correlation_id_var.get(),
+        stage=stage,
+        actor=actor,
+        action=action,
+        details=details,
+    )
+    db.add(entry)
+
+
+def reconcile_invoice(
+    db: Session,
+    *,
+    invoice: Invoice,
+    payload: ExtractedInvoicePayload,
+    settings: Settings,
+) -> ReconcileResult:
+    verify_invoice_math(payload)
+
+    po = db.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == payload.po_number))
+    if po is None:
+        raise NotFoundError("PurchaseOrder", payload.po_number)
+
+    receipts = list(db.scalars(select(GoodsReceipt).where(GoodsReceipt.po_id == po.id)))
+    received_by_sku = _aggregate_received_quantities(receipts)
+    po_items = _index_po_items(po)
+
+    discrepancies: list[str] = []
+    if po.supplier_tax_id.strip() != payload.supplier_tax_id.strip():
+        discrepancies.append(
+            f"SUPPLIER_TAX_MISMATCH: expected {po.supplier_tax_id}, billed {payload.supplier_tax_id}"
+        )
+    if po.currency.upper() != payload.currency.upper():
+        discrepancies.append(f"CURRENCY_MISMATCH: expected {po.currency}, billed {payload.currency}")
+
+    line_breakdown: list[LineMatchDetail] = []
+    tolerance_ratio = settings.reconciliation_tolerance_pct / Decimal("100")
+
+    for item in payload.items:
+        line_issues: list[str] = []
+        po_line = po_items.get(item.sku)
+        po_qty = po_line["quantity"] if po_line else Decimal("0")
+        po_price = po_line["unit_price"] if po_line else Decimal("0.00")
+        received_qty = received_by_sku.get(item.sku, Decimal("0"))
+
+        if po_line is None:
+            line_issues.append("UNKNOWN_SKU")
+        else:
+            if item.quantity > po_qty:
+                line_issues.append("QTY_EXCEEDS_PO")
+            if item.quantity > received_qty:
+                line_issues.append("QTY_EXCEEDS_GOODS_RECEIPT")
+            if po_price > Decimal("0"):
+                price_diff_pct = abs(item.unit_price - po_price) / po_price
+                if price_diff_pct > tolerance_ratio:
+                    line_issues.append("PRICE_VARIANCE_EXCEEDED")
+
+        expected_line_total = _q(received_qty * po_price)
+        line_variance = _q(item.line_total - expected_line_total)
+        discrepancies.extend(f"{item.sku}:{code}" for code in line_issues)
+
+        line_breakdown.append(
+            LineMatchDetail(
+                sku=item.sku,
+                po_qty=po_qty,
+                received_qty=received_qty,
+                billed_qty=item.quantity,
+                po_unit_price=po_price,
+                billed_unit_price=item.unit_price,
+                variance_amount=line_variance,
+                discrepancies=line_issues,
+            )
+        )
+
+    computed_total = _q(payload.total_amount)
+    expected_total = _q(po.total_amount)
+    variance_amount = _q(computed_total - expected_total)
+
+    effective_auto_limit = min(settings.auto_approve_max_amount, po.auto_approve_limit)
+    if computed_total > effective_auto_limit:
+        discrepancies.append(
+            f"AMOUNT_ABOVE_AUTO_LIMIT: {computed_total} > {effective_auto_limit}"
+        )
+
+    invoice.invoice_number = payload.invoice_number
+    invoice.po_number = payload.po_number
+    invoice.supplier_tax_id = payload.supplier_tax_id
+    invoice.currency = payload.currency.upper()
+    invoice.extraction_source = payload.extraction_source
+    invoice.extracted_payload = payload.model_dump(mode="json")
+    invoice.computed_total = computed_total
+    invoice.variance_amount = variance_amount
+    invoice.match_breakdown = {
+        "po_number": po.po_number,
+        "expected_total": str(expected_total),
+        "discrepancies": discrepancies,
+        "lines": [line.model_dump(mode="json") for line in line_breakdown],
+    }
+
+    approval_token_str: str | None = None
+    required_role: str | None = None
+
+    if not discrepancies:
+        invoice.status = "AUTO_APPROVED"
+        record_audit(
+            db,
+            invoice_id=invoice.id,
+            stage="3WAY_MATCH",
+            actor="SYSTEM:RECON_ENGINE",
+            action="AUTO_APPROVED",
+            details={
+                "extraction_source": payload.extraction_source,
+                "computed_total": str(computed_total),
+                "variance_amount": str(variance_amount),
+            },
+            correlation_id=invoice.correlation_id,
+        )
+    else:
+        invoice.status = "NEEDS_REVIEW"
+        approval_token_str, claims, expires_at = create_signed_token(
+            invoice_id=str(invoice.id),
+            amount=computed_total,
+            secret=settings.hmac_secret,
+            ttl_seconds=settings.hmac_ttl_seconds,
+        )
+        required_role = claims.required_role
+        db.add(
+            ApprovalToken(
+                invoice_id=invoice.id,
+                nonce=claims.nonce,
+                required_role=claims.required_role,
+                max_amount=claims.max_amount,
+                expires_at=expires_at,
+            )
+        )
+        record_audit(
+            db,
+            invoice_id=invoice.id,
+            stage="3WAY_MATCH",
+            actor="SYSTEM:RECON_ENGINE",
+            action="FLAGGED_FOR_HITL",
+            details={
+                "extraction_source": payload.extraction_source,
+                "discrepancies": discrepancies,
+                "required_role": claims.required_role,
+                "variance_amount": str(variance_amount),
+            },
+            correlation_id=invoice.correlation_id,
+        )
+
+    db.commit()
+    db.refresh(invoice)
+
+    return ReconcileResult(
+        invoice_id=invoice.id,
+        status=invoice.status,
+        extraction_source=payload.extraction_source,
+        computed_total=computed_total,
+        expected_total=expected_total,
+        variance_amount=variance_amount,
+        discrepancies=discrepancies,
+        line_breakdown=line_breakdown,
+        approval_callback_token=approval_token_str,
+        required_role=required_role,
+        correlation_id=invoice.correlation_id,
+    )
+
+
+def apply_signed_decision(
+    db: Session,
+    *,
+    invoice_id: uuid.UUID,
+    request: SignedDecisionRequest,
+    settings: Settings,
+) -> DecisionResponse:
+    claims = verify_signed_token(request.token, settings.hmac_secret)
+    if claims.invoice_id != str(invoice_id):
+        raise InvalidApprovalTokenError("Approval token does not match target invoice")
+
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise NotFoundError("Invoice", str(invoice_id))
+
+    invoice_amount = invoice.computed_total or Decimal("0.00")
+    assert_role_authorized(request.approver_role, claims.required_role, invoice_amount)
+
+    now = datetime.now(timezone.utc)
+    actor = f"{request.approver_role}:{request.approver_id}"
+
+    # Consume single-use nonce atomically before transitioning invoice state.
+    nonce_result = db.execute(
+        update(ApprovalToken)
+        .where(
+            ApprovalToken.invoice_id == invoice_id,
+            ApprovalToken.nonce == claims.nonce,
+            ApprovalToken.used_at.is_(None),
+        )
+        .values(used_at=now, used_by=actor)
+    )
+    if nonce_result.rowcount != 1:
+        db.rollback()
+        raise StateConflictError("Approval token nonce has already been consumed or is invalid")
+
+    target_status = "APPROVED_EXCEPTION" if request.decision == "APPROVE" else "REJECTED"
+    invoice_result = db.execute(
+        update(Invoice)
+        .where(Invoice.id == invoice_id, Invoice.status == "NEEDS_REVIEW")
+        .values(status=target_status, updated_at=now)
+    )
+    if invoice_result.rowcount != 1:
+        db.rollback()
+        raise StateConflictError("Invoice is no longer in NEEDS_REVIEW state")
+
+    record_audit(
+        db,
+        invoice_id=invoice_id,
+        stage="HITL_DECISION",
+        actor=actor,
+        action=target_status,
+        details={
+            "decision": request.decision,
+            "comment": request.comment,
+            "nonce": claims.nonce,
+        },
+        correlation_id=invoice.correlation_id,
+    )
+    db.commit()
+
+    return DecisionResponse(
+        invoice_id=invoice_id,
+        status=target_status,
+        actor=actor,
+        decision=request.decision,
+        correlation_id=invoice.correlation_id,
+    )
