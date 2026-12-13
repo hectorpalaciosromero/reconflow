@@ -24,6 +24,7 @@ from app.models import (
 from app.schemas import (
     DecisionResponse,
     ExtractedInvoicePayload,
+    InvoiceLineItem,
     LineMatchDetail,
     ReconcileResult,
     SignedDecisionRequest,
@@ -87,15 +88,17 @@ def _aggregate_received_quantities(receipts: list[GoodsReceipt]) -> dict[str, De
     return totals
 
 
-def _index_po_items(po: PurchaseOrder) -> dict[str, dict[str, Decimal]]:
+def _index_po_items(po: PurchaseOrder) -> tuple[dict[str, dict[str, Decimal]], set[str]]:
     indexed: dict[str, dict[str, Decimal]] = {}
+    mixed_prices: set[str] = set()
     for entry in po.expected_items:
         sku = str(entry["sku"])
-        indexed[sku] = {
-            "quantity": Decimal(str(entry["quantity"])),
-            "unit_price": Decimal(str(entry["unit_price"])),
-        }
-    return indexed
+        price = Decimal(str(entry["unit_price"]))
+        row = indexed.setdefault(sku, {"quantity": Decimal(0), "unit_price": price})
+        row["quantity"] += Decimal(str(entry["quantity"]))
+        if row["unit_price"] != price:
+            mixed_prices.add(sku)
+    return indexed, mixed_prices
 
 
 def record_audit(
@@ -134,7 +137,7 @@ def reconcile_invoice(
 
     receipts = list(db.scalars(select(GoodsReceipt).where(GoodsReceipt.po_id == po.id)))
     received_by_sku = _aggregate_received_quantities(receipts)
-    po_items = _index_po_items(po)
+    po_items, mixed_po_prices = _index_po_items(po)
 
     discrepancies: list[str] = []
     if po.supplier_tax_id.strip() != payload.supplier_tax_id.strip():
@@ -147,37 +150,44 @@ def reconcile_invoice(
     line_breakdown: list[LineMatchDetail] = []
     tolerance_ratio = settings.reconciliation_tolerance_pct / Decimal("100")
 
+    # Match each receipt once per SKU, even if a supplier splits a line by lot.
+    groups: dict[str, list[InvoiceLineItem]] = {}
     for item in payload.items:
+        groups.setdefault(item.sku, []).append(item)
+    for sku, items in groups.items():
+        billed_qty = sum((item.quantity for item in items), Decimal(0))
+        billed_total = sum((_q(item.line_total) for item in items), Decimal(0))
+        prices = {item.unit_price for item in items}
         line_issues: list[str] = []
-        po_line = po_items.get(item.sku)
+        if sku in mixed_po_prices or len(prices) > 1:
+            line_issues.append("MULTIPLE_UNIT_PRICES")
+        po_line = po_items.get(sku)
         po_qty = po_line["quantity"] if po_line else Decimal("0")
         po_price = po_line["unit_price"] if po_line else Decimal("0.00")
-        received_qty = received_by_sku.get(item.sku, Decimal("0"))
+        received_qty = received_by_sku.get(sku, Decimal("0"))
 
         if po_line is None:
             line_issues.append("UNKNOWN_SKU")
         else:
-            if item.quantity > po_qty:
+            if billed_qty > po_qty:
                 line_issues.append("QTY_EXCEEDS_PO")
-            if item.quantity > received_qty:
+            if billed_qty > received_qty:
                 line_issues.append("QTY_EXCEEDS_GOODS_RECEIPT")
-            if po_price > Decimal("0"):
-                price_diff_pct = abs(item.unit_price - po_price) / po_price
-                if price_diff_pct > tolerance_ratio:
-                    line_issues.append("PRICE_VARIANCE_EXCEEDED")
+            if any(abs(price - po_price) > po_price * tolerance_ratio for price in prices):
+                line_issues.append("PRICE_VARIANCE_EXCEEDED")
 
         expected_line_total = _q(received_qty * po_price)
-        line_variance = _q(item.line_total - expected_line_total)
-        discrepancies.extend(f"{item.sku}:{code}" for code in line_issues)
+        line_variance = _q(billed_total - expected_line_total)
+        discrepancies.extend(f"{sku}:{code}" for code in line_issues)
 
         line_breakdown.append(
             LineMatchDetail(
-                sku=item.sku,
+                sku=sku,
                 po_qty=po_qty,
                 received_qty=received_qty,
-                billed_qty=item.quantity,
+                billed_qty=billed_qty,
                 po_unit_price=po_price,
-                billed_unit_price=item.unit_price,
+                billed_unit_price=items[0].unit_price if len(prices) == 1 else _q(billed_total / billed_qty),
                 variance_amount=line_variance,
                 discrepancies=line_issues,
             )
