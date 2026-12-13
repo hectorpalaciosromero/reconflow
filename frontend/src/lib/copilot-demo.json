@@ -13,6 +13,7 @@
     "lines": [
       {
         "sku": "SKU-VALVE-40",
+        "allocated_elsewhere": "0",
         "ordered": "100",
         "received": "80",
         "billed": "100",

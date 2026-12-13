@@ -10,7 +10,6 @@ from app.config import Settings
 from app.errors import (
     InvalidApprovalTokenError,
     MathValidationError,
-    NotFoundError,
     StateConflictError,
 )
 from app.logging_config import correlation_id_var
@@ -29,6 +28,7 @@ from app.schemas import (
     ReconcileResult,
     SignedDecisionRequest,
 )
+from app.services.allocations import allocated, check_identity, lock_invoice, lock_order
 from app.services.hmac_tokens import (
     assert_role_authorized,
     create_signed_token,
@@ -131,9 +131,9 @@ def reconcile_invoice(
 ) -> ReconcileResult:
     verify_invoice_math(payload)
 
-    po = db.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == payload.po_number))
-    if po is None:
-        raise NotFoundError("PurchaseOrder", payload.po_number)
+    check_identity(db, invoice.id, payload.supplier_tax_id, payload.invoice_number)
+    po = lock_order(db, payload.po_number)
+    used = allocated(db, po.po_number, invoice.id)
 
     receipts = list(db.scalars(select(GoodsReceipt).where(GoodsReceipt.po_id == po.id)))
     received_by_sku = _aggregate_received_quantities(receipts)
@@ -164,12 +164,13 @@ def reconcile_invoice(
         po_line = po_items.get(sku)
         po_qty = po_line["quantity"] if po_line else Decimal("0")
         po_price = po_line["unit_price"] if po_line else Decimal("0.00")
-        received_qty = received_by_sku.get(sku, Decimal("0"))
+        consumed = used.get(sku, Decimal(0))
+        received_qty = max(Decimal(0), received_by_sku.get(sku, Decimal(0)) - consumed)
 
         if po_line is None:
             line_issues.append("UNKNOWN_SKU")
         else:
-            if billed_qty > po_qty:
+            if billed_qty + consumed > po_qty:
                 line_issues.append("QTY_EXCEEDS_PO")
             if billed_qty > received_qty:
                 line_issues.append("QTY_EXCEEDS_GOODS_RECEIPT")
@@ -203,9 +204,9 @@ def reconcile_invoice(
             f"AMOUNT_ABOVE_AUTO_LIMIT: {computed_total} > {effective_auto_limit}"
         )
 
-    invoice.invoice_number = payload.invoice_number
+    invoice.invoice_number = payload.invoice_number.strip()
     invoice.po_number = payload.po_number
-    invoice.supplier_tax_id = payload.supplier_tax_id
+    invoice.supplier_tax_id = payload.supplier_tax_id.strip()
     invoice.currency = payload.currency.upper()
     invoice.extraction_source = payload.extraction_source
     invoice.extracted_payload = payload.model_dump(mode="json")
@@ -213,6 +214,7 @@ def reconcile_invoice(
     invoice.variance_amount = variance_amount
     invoice.match_breakdown = {
         "po_number": po.po_number,
+        "allocated_elsewhere": {sku: str(qty) for sku, qty in used.items()},
         "order_currency": po.currency.upper(),
         "effective_auto_limit": str(effective_auto_limit),
         "expected_total": str(expected_total),
@@ -300,12 +302,31 @@ def apply_signed_decision(
     if claims.invoice_id != str(invoice_id):
         raise InvalidApprovalTokenError("Approval token does not match target invoice")
 
-    invoice = db.get(Invoice, invoice_id)
-    if invoice is None:
-        raise NotFoundError("Invoice", str(invoice_id))
+    invoice = lock_invoice(db, invoice_id)
+    if invoice.status != "NEEDS_REVIEW":
+        raise StateConflictError("Invoice is no longer in NEEDS_REVIEW state")
 
     invoice_amount = invoice.computed_total or Decimal("0.00")
     assert_role_authorized(request.approver_role, claims.required_role, invoice_amount)
+
+    if request.decision == "APPROVE":
+        check_identity(db, invoice.id, invoice.supplier_tax_id or "", invoice.invoice_number or "")
+        order = lock_order(db, invoice.po_number or "")
+        posted = _aggregate_received_quantities(list(db.scalars(
+            select(GoodsReceipt).where(GoodsReceipt.po_id == order.id))))
+        used = allocated(db, order.po_number, invoice.id)
+        quantities = _index_po_items(order)[0]
+        match = invoice.match_breakdown or {}
+        if not match.get("lines") or invoice.currency != order.currency.upper():
+            raise StateConflictError("Verify the currency and order lines before approval.")
+        if (invoice.supplier_tax_id or "").strip() != order.supplier_tax_id.strip():
+            raise StateConflictError("Verify the supplier against the order before approval.")
+        for line in match["lines"]:
+            sku = line["sku"]
+            used[sku] = used.get(sku, Decimal(0)) + Decimal(str(line["billed_qty"]))
+            if (sku not in quantities or used[sku] > quantities[sku]["quantity"]
+                    or used[sku] > posted.get(sku, Decimal(0))):
+                raise StateConflictError("Insufficient order or receipt balance. Check the latest records.")
 
     now = datetime.now(timezone.utc)
     actor = f"{request.approver_role}:{request.approver_id}"

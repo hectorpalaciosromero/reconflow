@@ -11,6 +11,7 @@ from app.config import Settings
 from app.errors import NotFoundError, StateConflictError
 from app.models import Invoice, PurchaseOrder
 from app.schemas import LineMatchDetail
+from app.services.allocations import allocated
 from app.services.hmac_tokens import required_role_for_amount
 from app.services.reconciliation import _aggregate_received_quantities
 
@@ -22,6 +23,7 @@ class Receipt(BaseModel):
 
 class CaseLine(BaseModel):
     sku: str
+    allocated_elsewhere: Decimal = Decimal(0)
     ordered: Decimal
     received: Decimal
     billed: Decimal
@@ -75,6 +77,7 @@ def load_case(db: Session, invoice_id: UUID, settings: Settings) -> CaseFile:
     if order is None:
         raise NotFoundError("PurchaseOrder", inv.po_number or "")
     received = _aggregate_received_quantities(order.receipts)
+    used = allocated(db, order.po_number, inv.id)
     lines: list[CaseLine] = []
     changed = False
     seen: set[str] = set()
@@ -83,11 +86,13 @@ def load_case(db: Session, invoice_id: UUID, settings: Settings) -> CaseFile:
         if item.sku in seen:
             raise StateConflictError("Legacy split lines require a fresh reconciliation.")
         seen.add(item.sku)
-        qty = received.get(item.sku, Decimal(0))
+        consumed = used.get(item.sku, Decimal(0))
+        qty = max(Decimal(0), received.get(item.sku, Decimal(0)) - consumed)
         changed |= qty != item.received_qty
         flags = [code for code in item.discrepancies if code != "QTY_EXCEEDS_GOODS_RECEIPT"]
         lines.append(CaseLine(
             sku=item.sku, ordered=item.po_qty, billed=item.billed_qty, received=qty,
+            allocated_elsewhere=consumed,
             pending=max(Decimal(0), item.billed_qty - qty), unit_price=item.billed_unit_price,
             flags=flags,
         ))

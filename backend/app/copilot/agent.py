@@ -63,6 +63,10 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
             f"{r.number} — " + ", ".join(f"{sku} × {qty}" for sku, qty in r.quantities.items())
             for r in case.receipts) or "No posted receipt found."),
     ]
+    for line in case.lines:
+        if line.allocated_elsewhere:
+            sources[2].text += (f" · {line.sku}: {line.allocated_elsewhere} already assigned "
+                                f"to other approved invoices, {line.received} available.")
     # Domain-specific retrieval queries keep mandatory policies independent of message content.
     queries = ["approval limit", "order sku", "receipt evidence"]
     if gaps:
@@ -105,12 +109,13 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
                 except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
                     mode, notice = "fallback", "Some AI results were unavailable or invalid. Local rules applied."
         action, context, question = STEPS[assessment.kind]
-        tasks.append((action, f"{line.sku} — {line.billed} billed, {line.received} recorded. {question}"))
+        label = "available after other approvals" if line.allocated_elsewhere else "recorded"
+        tasks.append((action, f"{line.sku} — {line.billed} billed, {line.received} {label}. {question}"))
         amount = (f" {case.currency} {line.pending * line.unit_price:.2f} before tax."
                   if "MULTIPLE_UNIT_PRICES" not in line.flags else "")
         findings.append(Finding(
             kind=assessment.kind, tone="attention", title=f"{line.pending} pending · {line.sku}",
-            text=f"{line.billed} billed, {line.received} recorded.{amount} {context}",
+            text=f"{line.billed} billed, {line.received} {label}.{amount} {context}",
             refs=["F", "R", "P1", "P3", *(["P4"] if request.notes else []), *assessment.citations],
         ))
     if not gaps:

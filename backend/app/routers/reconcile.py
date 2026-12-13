@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.deps import get_extractor, get_storage
-from app.errors import DomainError, NotFoundError
+from app.errors import DomainError, NotFoundError, StateConflictError
 from app.models import Invoice
+from app.services.allocations import lock_invoice
 from app.ports.storage import StoragePort
 from app.schemas import ExtractedInvoicePayload, ReconcileResult
 from app.services.gemini_extractor import DocumentExtractorPort
@@ -37,6 +38,8 @@ async def run_reconciliation(
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise NotFoundError("Invoice", str(invoice_id))
+    if invoice.status not in {"INGESTED", "FAILED"}:
+        raise StateConflictError("This invoice has already been matched.")
 
     try:
         if structured_override is not None:
@@ -46,8 +49,13 @@ async def run_reconciliation(
             if _is_xml_document(invoice, raw_bytes):
                 payload = parse_ubl_invoice(raw_bytes)
             else:
-                payload = await extractor.extract_from_binary(raw_bytes, invoice.content_type)
+                content_type = invoice.content_type
+                db.rollback()
+                payload = await extractor.extract_from_binary(raw_bytes, content_type)
 
+        invoice = lock_invoice(db, invoice_id)
+        if invoice.status not in {"INGESTED", "FAILED"}:
+            raise StateConflictError("This invoice has already been matched.")
         record_audit(
             db,
             invoice_id=invoice.id,
@@ -63,6 +71,10 @@ async def run_reconciliation(
         )
         return reconcile_invoice(db, invoice=invoice, payload=payload, settings=settings)
     except DomainError as exc:
+        invoice = lock_invoice(db, invoice_id)
+        if invoice.status not in {"INGESTED", "FAILED"}:
+            db.rollback()
+            raise
         invoice.status = "FAILED"
         record_audit(
             db,
