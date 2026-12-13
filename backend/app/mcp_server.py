@@ -43,16 +43,20 @@ def build_server(invoice_id: UUID | None, port: int) -> FastMCP:
     async def get_invoice() -> dict[str, Any]:
         """Read invoice F, open flags, item quantities and the effective review threshold."""
         case = await snapshot()
-        return {"source": source, "id": "F", **{key: case[key] for key in (
-            "invoice", "order", "currency", "total", "status", "limit", "required_role", "flags", "lines"
+        result = {"source": source, "id": "F", **{key: case[key] for key in (
+            "invoice", "order", "currency", "order_currency", "total", "status", "limit",
+            "required_role", "flags", "lines"
         )}}
+        if case["currency"] != case["order_currency"] or "CURRENCY_MISMATCH" in case["flags"]:
+            result.update(limit=None, required_role=None, notice="Verify currencies before comparing totals.")
+        return result
 
     @server.tool(annotations=READ)
     async def get_purchase_order() -> dict[str, Any]:
         """Read linked purchase order O and ordered quantities by SKU."""
         case = await snapshot()
         return {"id": "O", "order": case["order"], "total": case["order_total"],
-                "currency": case["currency"], "items": [
+                "currency": case["order_currency"], "items": [
                     {"sku": line["sku"], "ordered": line["ordered"]} for line in case["lines"]
                 ]}
 

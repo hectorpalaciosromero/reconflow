@@ -45,6 +45,24 @@ def test_projection_and_read_only_investigation(client, invoice):
         assert field not in snapshot.text + response.text
 
 
+def test_currency_conflict_keeps_original_units_and_defers_limit(client):
+    raw = (Path(__file__).resolve().parents[2] / "samples/02_qty_mismatch_payload.json").read_text()
+    result = client.post("/api/v1/ingest", files={"file": ("pen.pdf", b"%PDF pen", "application/pdf")},
+                         data={"dispatch_workflow": "false"})
+    uid = result.json()["invoice_id"]
+    match = client.post("/api/v1/reconcile/" + uid, json={**json.loads(raw), "currency": "PEN"})
+    assert match.json()["status"] == "NEEDS_REVIEW"
+    path = "/api/v1/invoices/" + uid
+    snapshot = client.get(path + "/case").json()
+    assert snapshot["currency"] == "PEN" and snapshot["order_currency"] == "USD"
+    report = client.post(path + "/investigate", json={}).json()
+    sources = {s["id"]: s["text"] for s in report["sources"]}
+    assert "PEN 5310.00" in sources["F"] and "USD 5310.00" in sources["O"]
+    assert report["action"] == "Verify invoice and order currencies"
+    assert [f["kind"] for f in report["findings"]] == ["unknown", "exceptions", "currency"]
+    assert all(ref in sources for f in report["findings"] for ref in f["refs"])
+
+
 def test_new_receipt_preserves_total_limit_and_original_match(client, invoice, db_session):
     order = db_session.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == NOTE["order"]))
     db_session.add(GoodsReceipt(receipt_number="GR-SECOND", warehouse_location="WH-TEST", po_id=order.id,

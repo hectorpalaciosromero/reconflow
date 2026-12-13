@@ -36,6 +36,7 @@ class CaseFile(BaseModel):
     order: str
     status: str
     currency: str
+    order_currency: str
     total: Decimal
     order_total: Decimal
     limit: Decimal
@@ -106,6 +107,7 @@ def load_case(db: Session, invoice_id: UUID, settings: Settings) -> CaseFile:
     return CaseFile(
         id=inv.id, invoice=inv.invoice_number or str(inv.id), order=order.po_number,
         status=inv.status, currency=inv.currency or order.currency, total=inv.computed_total,
+        order_currency=match.get("order_currency", order.currency.upper()),
         order_total=Decimal(match["expected_total"]), limit=limit, flags=flags,
         required_role=required_role_for_amount(inv.computed_total)[0]
         if inv.status == "NEEDS_REVIEW" else None,

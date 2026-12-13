@@ -50,13 +50,14 @@ STEPS = {
 
 async def investigate(case: CaseFile, request: Investigation, settings: Settings) -> Report:
     gaps = [line for line in case.lines if line.pending > 0]
-    above = case.total > case.limit
     flags = sorted(set(case.flags + [code for line in case.lines for code in line.flags]))
+    mixed_currency = case.currency != case.order_currency or "CURRENCY_MISMATCH" in flags
+    above = not mixed_currency and case.total > case.limit
     trace = ["Invoice", "Order", "Receipts"]
     sources = [
         Source(id="F", title=case.invoice, text=f"Invoice total {case.currency} {case.total:.2f}. "
                + " · ".join(f"{line.sku} × {line.billed}" for line in case.lines)),
-        Source(id="O", title=case.order, text=f"Order total {case.currency} {case.order_total:.2f}. "
+        Source(id="O", title=case.order, text=f"Order total {case.order_currency} {case.order_total:.2f}. "
                + " · ".join(f"{line.sku} × {line.ordered}" for line in case.lines)),
         Source(id="R", title="Posted receipts", text=" · ".join(
             f"{r.number} — " + ", ".join(f"{sku} × {qty}" for sku, qty in r.quantities.items())
@@ -66,7 +67,7 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
     queries = ["approval limit", "order sku", "receipt evidence"]
     if gaps:
         queries.append("missing goods")
-    if flags:
+    if flags or mixed_currency:
         queries.append("other exceptions")
     policies = [search_policy(query, 1)[0] for query in queries]
     sources += [Source(id=p["id"], title=p["title"] + " · v" + p["version"], text=p["text"])
@@ -119,19 +120,28 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
         findings.append(Finding(kind="exceptions", tone="attention", title="Review additional exceptions",
                                 text=" · ".join(flags), refs=["O", "F", "P5"]))
     role = case.required_role or "human review"
-    findings.append(Finding(
-        kind="limit" if above else "within_limit", tone="attention" if above else "clear",
-        title="Above automatic limit" if above else "Within automatic limit",
-        text=f"Total {case.currency} {case.total:,.2f} · Limit {case.currency} {case.limit:,.2f}."
-             + (f" Requires {role}." if case.status == "NEEDS_REVIEW" else ""),
-        refs=["F", "O", "P2"],
-    ))
+    if mixed_currency:
+        findings.append(Finding(
+            kind="currency", tone="attention", title="Verify currency before checking the limit",
+            text=f"Invoice in {case.currency} · Order in {case.order_currency}. No conversion was applied.",
+            refs=["F", "O", "P2", "P5"],
+        ))
+    else:
+        findings.append(Finding(
+            kind="limit" if above else "within_limit", tone="attention" if above else "clear",
+            title="Above automatic limit" if above else "Within automatic limit",
+            text=f"Total {case.currency} {case.total:,.2f} · Limit {case.currency} {case.limit:,.2f}."
+                 + (f" Requires {role}." if case.status == "NEEDS_REVIEW" else ""),
+            refs=["F", "O", "P2"],
+        ))
     if case.receipts_changed:
         findings.append(Finding(kind="changed", tone="info", title="Receipts changed after matching",
                                 text="Reconcile the updated records before a decision. The original match is unchanged.",
                                 refs=["R", "O"]))
     if case.status != "NEEDS_REVIEW":
         action, draft = "No open review · " + case.status, ""
+    elif mixed_currency:
+        action, draft = "Verify invoice and order currencies", ""
     elif tasks:
         action = tasks[0][0] if len(tasks) == 1 else "Review each outstanding item"
         draft = f"Regarding {case.invoice} / {case.order}:\n" + "\n".join(text for _, text in tasks)

@@ -40,7 +40,8 @@ def adapt(row: dict) -> tuple[CaseFile, list[Note]]:
     line = CaseLine(sku=sku, ordered=row["orden"]["pedidas"], received=received, billed=billed,
                     pending=max(0, billed-received), unit_price=45, flags=[])
     case = CaseFile(id=uuid4(), invoice=invoice["numero"], order=invoice["orden"], status="NEEDS_REVIEW",
-                    currency="USD", total=total, order_total=total, limit=5000, flags=[], history=[],
+                    currency="USD", order_currency="USD", total=total, order_total=total, limit=5000,
+                    flags=[], history=[],
                     required_role="FINANCE_MANAGER" if total > 5000 else "FINANCE_ANALYST",
                     receipts_changed=False, lines=[line],
                     receipts=[Receipt(number="R", quantities={sku: received})])

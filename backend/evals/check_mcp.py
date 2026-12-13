@@ -32,8 +32,11 @@ async def check(invoice_id: UUID | None, port: int) -> None:
                            ("approval_token", "nonce", "storage_uri", "supplier_tax_id", "file_hash"))
             if tool.name == "get_invoice":
                 assert data["source"] == ("local API" if invoice_id else "demo")
+                if data["currency"] != data["order_currency"]:
+                    assert data["limit"] is None and data["required_role"] is None
                 if not invoice_id:
                     assert data["lines"][0]["pending"] == "20"
+                    assert data["currency"] == data["order_currency"] == "USD"
             if tool.name == "search_policy":
                 assert data["policies"][0]["id"] == "P1"
             print("PASS", tool.name)

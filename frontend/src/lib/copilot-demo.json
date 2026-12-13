@@ -5,6 +5,7 @@
     "order": "PO-2026-1002",
     "status": "NEEDS_REVIEW",
     "currency": "USD",
+    "order_currency": "USD",
     "total": "5310.00",
     "order_total": "5310.00",
     "limit": "5000.00",

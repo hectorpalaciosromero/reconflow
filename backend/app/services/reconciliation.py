@@ -213,6 +213,7 @@ def reconcile_invoice(
     invoice.variance_amount = variance_amount
     invoice.match_breakdown = {
         "po_number": po.po_number,
+        "order_currency": po.currency.upper(),
         "effective_auto_limit": str(effective_auto_limit),
         "expected_total": str(expected_total),
         "discrepancies": discrepancies,

@@ -20,7 +20,8 @@ def demo_case(received: int = 80) -> CaseFile:
         receipts.append(Receipt(number="GR-2026-1002-B", quantities={SKU: Decimal(received - 80)}))
     return CaseFile(
         id=UUID(int=1002), invoice="F002-000881", order="PO-2026-1002", status="NEEDS_REVIEW",
-        currency="USD", total=Decimal("5310.00"), order_total=Decimal("5310.00"), limit=Decimal("5000.00"),
+        currency="USD", order_currency="USD", total=Decimal("5310.00"), order_total=Decimal("5310.00"),
+        limit=Decimal("5000.00"),
         required_role="FINANCE_MANAGER", receipts_changed=received != 80, flags=[],
         lines=[CaseLine(sku=SKU, ordered=100, received=received, billed=100,
                         pending=100-received, unit_price=45, flags=[])], receipts=receipts,
