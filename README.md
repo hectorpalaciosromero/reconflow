@@ -3,9 +3,11 @@
 [![CI](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel_Sandbox-000000?logo=vercel)](https://reconflow-flame.vercel.app)
 
-> **Interactive Console (Sandbox Mode):** [https://reconflow-flame.vercel.app](https://reconflow-flame.vercel.app) — test all 4 reconciliation scenarios, signed HITL approvals, and DLQ replay directly in the browser without local setup.
+> The [hosted sandbox](https://reconflow-flame.vercel.app) simulates a console in the browser. For the current branch, use the [connected local demo](docs/operations.md#try-the-full-review-without-external-accounts) to post a receipt, investigate the change and test approval against a real database.
 
 ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Goods Receipt vs. Invoice**) using **n8n in Queue Mode** for asynchronous orchestration and **FastAPI + PostgreSQL** as the deterministic accounting core, backed by a **Next.js 16** traceability console.
+
+[Local demo, access, imports and recovery](docs/operations.md) · [Copilot and MCP](docs/copilot.md) · [Verification](#verification)
 
 ## Try ReconFlow Copilot
 
@@ -39,7 +41,7 @@ Run `npm ci` and `npm run dev` from `frontend/` for the simulated demo. With the
 
 1. **No long-lived n8n `Wait` nodes**: Workflow runs are stateless and short-lived. Pending exceptions transition to `NEEDS_REVIEW` in PostgreSQL; human approvals trigger a separate signed callback (`UPDATE ... WHERE status = 'NEEDS_REVIEW'`), preventing zombie executions or duplicate approvals across container restarts.
 2. **XML first.** Electronic UBL XML is parsed locally. Gemini can extract unstructured PDFs or images. FastAPI verifies the arithmetic with `Decimal` and groups split lines by SKU. The separate Copilot workflow can interpret correspondence on request. The reconciliation engine retains control of all amounts and status changes.
-3. **HMAC-SHA256 + Single-Use Nonce + Role Ceilings**: Interactive approval buttons carry signed payloads with expiration, single-use database nonces, and approver amount ceilings.
+3. **Review and approval.** The backend verifies signed decisions, order access, role ceilings and single-use nonces. It locks the order and rechecks the available quantities, invoice totals and taxes across approved invoices before committing.
 4. **Claim-Check Storage (`StoragePort`)**: Raw files are persisted immediately to disk (`dev`) or MinIO S3 (`--profile prod`); only SHA-256 hashes and storage URIs travel across Redis queues.
 
 ---
@@ -62,8 +64,10 @@ Run `npm ci` and `npm run dev` from `frontend/` for the simulated demo. With the
 ### 1. Configure environment
 
 ```bash
-cp .env.example .env
+test -e .env || cp .env.example .env
 ```
+
+Use the default development settings only with synthetic data on loopback. Review existing secrets and outgoing integrations. Follow [individual access setup](docs/operations.md#enable-individual-access) before switching to production. Selecting the MinIO profile does not change `APP_ENV`.
 
 ### 2. Start the stack (default local profile)
 
@@ -96,13 +100,16 @@ On Windows PowerShell without `make`:
 .\workflows\scripts\import_workflows.ps1
 ```
 
-Telegram notifications (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`) and supplier rejection callbacks (`SUPPLIER_NOTIFY_WEBHOOK_URL`) are guarded by environment checks in the workflows and skip cleanly when omitted locally.
+Configure [Telegram and supplier notifications](docs/operations.md#optional-integrations) separately. Leave external integrations empty for local XML testing.
 
-Fire the sample scenarios in `samples/`:
+Test these scenarios on fresh development orders. The PDF and receipt-review XML illustrate the same order. Run each on an independent database for a clean comparison.
+
 1. `samples/01_clean_invoice.xml` — UBL XML matching `PO-2026-1001` & `GR-2026-1001` (`AUTO_APPROVED`, zero LLM tokens).
-2. `samples/02_qty_mismatch_invoice.pdf` — Billed 100 units vs. 80 received on `GR-2026-1002` (`NEEDS_REVIEW` + signed HITL card).
+2. `samples/02_qty_mismatch_invoice.pdf` — Billed 100 units vs. 80 received. Actual PDF extraction requires a configured Gemini key. The numbered console scenario supplies synthetic fields.
 3. Resubmit `01_clean_invoice.xml` — Blocked immediately (`409 Conflict`) via `SHA-256` idempotency.
-4. `samples/03_math_hallucination_payload.json` — Line total mismatch rejected (`422 ProblemDetail`) and routed to DLQ if dispatched via async pipeline.
+4. `samples/03_math_hallucination_payload.json` — Development-only structured input that fails arithmetic validation and creates an incident for manual correction.
+5. `samples/05_receipt_review.xml` — Upload without an AI key. Post the missing 20 units, investigate again, then review as `FINANCE_MANAGER`.
+6. `samples/06_purchase_order.json` — [Validate and import an order](docs/operations.md#import-a-purchase-order) with initial receipts using the administrative CLI.
 
 ---
 
@@ -111,16 +118,20 @@ Fire the sample scenarios in `samples/`:
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/health` | Database connectivity and storage adapter status |
-| `GET` | `/api/v1/purchase-orders` | Seeded Purchase Orders with aggregated Goods Receipt totals |
+| `GET` | `/api/v1/purchase-orders` | Authorized purchase orders with aggregated receipts |
+| `GET` | `/api/v1/me` | Current reviewer, scope and permissions |
 | `POST` | `/api/v1/ingest` | Multipart upload, `SHA-256` deduplication, `StoragePort` Claim-Check, n8n dispatch |
 | `POST` | `/api/v1/reconcile/{invoice_id}` | UBL XML / Gemini extraction, `Decimal` math audit, 3-way match engine |
 | `GET` | `/api/v1/invoices` | Filterable invoice ledger (`status`, `correlation_id`) |
 | `GET` | `/api/v1/invoices/{invoice_id}` | Full 3-way line breakdown and immutable audit timeline |
 | `GET` | `/api/v1/invoices/{invoice_id}/case` | Read-only case projection with current receipts and event names |
 | `POST` | `/api/v1/invoices/{invoice_id}/investigate` | Evidence, next step and unsent draft for a matched invoice |
+| `POST` | `/api/v1/invoices/{invoice_id}/receipts` | Record one SKU against the remaining order and receiving balance |
+| `POST` | `/api/v1/invoices/{invoice_id}/review-token` | Single-use decision token for an authenticated reviewer |
+| `POST` | `/api/v1/telegram/callback` | Verify a Telegram update forwarded by n8n |
 | `POST` | `/api/v1/invoices/{invoice_id}/decision` | Signed HITL transition (`HMAC-SHA256` + single-use nonce + role ceiling) |
 | `GET` / `POST` | `/api/v1/dlq` | Inspect or persist failed n8n workflow payloads |
-| `POST` | `/api/v1/dlq/{event_id}/replay` | Re-dispatch DLQ payload and increment replay counter |
+| `POST` | `/api/v1/dlq/{event_id}/replay` | Retry an eligible invoice incident and verify persisted recovery |
 
 ---
 
@@ -143,11 +154,11 @@ reconflow/
 
 ```bash
 # Backend unit & API suite
-cd backend && pytest -v
+(cd backend && python -m pytest -q && python -m evals.run && python -m evals.export_demo --check)
 
 # n8n workflow integrity & secret scan
 python workflows/scripts/validate_workflows.py
 
 # Frontend tests, typecheck, lint & standalone build
-cd frontend && npm test && npx tsc --noEmit && npm run lint && npm run build
+(cd frontend && npm test && npx tsc --noEmit && npm run lint && npm run build)
 ```

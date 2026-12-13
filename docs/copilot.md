@@ -1,6 +1,6 @@
 # ReconFlow Copilot
 
-ReconFlow answers a reviewer's question about a purchase order, invoice and receiving log. The console can classify correspondence, identify missing records and prepare a message. The terminal agent can explore the same case with MCP. Neither interface sends messages or approves invoices.
+ReconFlow answers a reviewer's question about a purchase order, invoice and receiving log. The console can classify correspondence, identify missing records and prepare a message. The terminal agent can explore the same case with MCP. Neither the investigator nor the terminal agent sends messages or approves invoices. Warehouse postings and reviewer decisions are separate console actions.
 
 ## Run the demo in one minute
 
@@ -24,6 +24,8 @@ The last step only switches the displayed report. The original match and its app
 
 ## Investigate a local case
 
+For a database-backed walkthrough without Docker, use the [disposable local API](operations.md#try-the-full-review-without-external-accounts). It includes XML parsing, a warehouse posting and a second investigation.
+
 For synthetic development data, start the local services from the repository root. Check the existing `.env` before running Compose. Keep real data and credentials out of the demo.
 
 ```sh
@@ -35,7 +37,7 @@ docker compose up -d --build postgres redis backend frontend
 3. Enter “Entregamos las 20 válvulas restantes” for the supplier and “Solo llegaron 80” for the warehouse. Leave the Gemini checkbox off and select **Update findings**. Check the two message citations and the recommendation to compare both accounts.
 4. Choose **Copy draft** to copy the proposed message. The investigator does not write the notes, draft or report to the invoice. Closing the dialog clears the form.
 
-The server rereads posted quantities on each request. A receipt added after matching triggers a warning. When billing and order currencies differ, Copilot asks the reviewer to verify them before comparing the threshold. It never applies a currency conversion. Resolve the underlying records separately before a decision.
+The server rereads posted quantities and approved allocations on each request. To enter a verified receipt, close the investigation and select **Record a warehouse receipt** in the invoice. Posting requires warehouse permission on authenticated deployments. A receipt added after matching triggers a warning. When billing and order currencies differ, Copilot asks the reviewer to verify them before comparing the threshold. It never applies a currency conversion. Resolve the underlying records separately before a decision.
 
 ### Read through FastAPI
 
@@ -98,7 +100,7 @@ Configure your client to launch the server over stdio from the absolute `backend
 }
 ```
 
-By default the tools read the initial synthetic case. To scope a session to one local case, append `--invoice-id` and the UUID to the argument list. The only supported API host is `127.0.0.1`. The default port is 8000. An external MCP client can forward results to its own model provider. Use the synthetic case unless you are authorized to share the data.
+By default the tools read the initial synthetic case. To scope a session to one local case, append `--invoice-id` and the UUID to the argument list. The only supported API host is `127.0.0.1`. The default port is 8000. For the temporary demo add `--port 18762`. On an authenticated API, pass `RECONFLOW_REVIEWER_KEY` in the MCP process environment. The API checks that the account may read the selected order. An external MCP client can forward results to its own model provider. Use the synthetic case unless you are authorized to share the data.
 
 | Tool | Returns |
 | --- | --- |
@@ -137,4 +139,4 @@ After changing the service or policies, regenerate the sandbox with `python -m e
 
 ## Deployment boundary
 
-For a portfolio deployment, publish the sandbox frontend with `INTERNAL_API_URL` unset and link to `/copilot`. Keep the development API and proxy private. A fixed MCP scope limits the tools available to a client. It does not provide user authentication or tenant isolation for the underlying API. Add those controls, request quotas and approved data-handling rules before connecting a public interface to live invoices.
+For a portfolio deployment, publish the sandbox frontend with `INTERNAL_API_URL` unset and link to `/copilot`. Keep the development API and proxy private. The [operations guide](operations.md) covers reviewer credentials, order scopes, n8n access and optional external services. The current API serves one organization. Before using real records, establish network controls, quotas, backups and a data-handling policy for each provider.
