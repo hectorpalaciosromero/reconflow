@@ -163,6 +163,8 @@ def test_pdf_extraction_sends_key_in_header_and_uses_final_text(monkeypatch, tes
 @pytest.mark.parametrize("statement", [
     "¿Fueron entregadas las piezas?", "No fue entregado el saldo.",
     "The balance was never delivered.", "El remito no acredita la recepción.",
+    "No hemos entregado las 20 restantes.", "Aún no se han entregado.",
+    "Nunca fueron entregadas.", "We haven't delivered those yet.",
 ])
 def test_question_or_negation_is_not_a_delivery(client, invoice, statement):
     response = client.post(invoice + "/investigate", json={"notes": [{**NOTE, "text": statement}]})
@@ -177,3 +179,18 @@ def test_conflicting_claims_keep_both_citations(client, invoice):
     finding = client.post(invoice + "/investigate", json={"notes": notes}).json()["findings"][0]
     assert finding["kind"] == "conflict"
     assert {"M1", "M2"}.issubset(finding["refs"])
+
+
+def test_retracted_delivery_is_not_reinstated_by_model(client, invoice, monkeypatch, test_settings):
+    async def simulate(self, url, **kwargs):
+        text = json.dumps({"kind": "reported", "citations": ["M1"]})
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", simulate)
+    test_settings.gemini_api_key = "test-only"
+    test_settings.copilot_gemini_enabled = True
+    notes = [NOTE, {**NOTE, "text": "Aún no hemos entregado el saldo."}]
+    report = client.post(invoice + "/investigate", json={"notes": notes, "use_ai": True}).json()
+    assert report["mode"] == "fallback"
+    assert report["findings"][0]["kind"] == "unknown"

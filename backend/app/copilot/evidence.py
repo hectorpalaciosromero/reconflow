@@ -20,6 +20,15 @@ class Assessment(BaseModel):
     citations: list[str]
 
 
+def denies_delivery(text: str) -> bool:
+    return bool(re.search(
+        r"\b(no|nunca|jamas|sin|tampoco|not|never|haven't|hasn't|didn't|wasn't|weren't)\b"
+        r"[^.!?]{0,85}\b(entreg\w*|dej\w*|acredita|confirma|acuse|envi\w*|despach\w*|"
+        r"received|shipped|delivered|confirmed|signed|dropped|deliver|ship)\b",
+        normalize(text).replace("’", "'"),
+    ))
+
+
 def classify(notes: dict[str, Note]) -> Assessment:
     """Conservative bilingual baseline. Abstain when a claim is unclear."""
     claims: dict[str, str] = {}
@@ -37,7 +46,10 @@ def classify(notes: dict[str, Note]) -> Assessment:
             r"no hubo entrega|solo llegaron|faltaron|no recibimos|did not receive|only received|not delivered", text
         ):
             claims[key] = "short"
-        elif re.search(r"\b(no entregamos|no se entrego|no acredita|no confirma|no fue entregad[oa]|not received|not shipped|not delivered|not confirmed|never delivered)\b", text):
+        elif denies_delivery(text):
+            # A later denial invalidates an earlier claim by the same source.
+            claims = {k: v for k, v in claims.items() if notes[k].author != note.author}
+            claims[key] = "short"
             continue
         elif note.author == "supplier" and re.search(
             r"enviaremos|van en el camion|reservadas para|despacharemos|will ship|scheduled for|will deliver", text
@@ -90,6 +102,8 @@ async def assess_with_gemini(
         raise ValueError("Unknown or repeated reference")
     if answer.kind != "unknown" and not refs:
         raise ValueError("Evidence required")
+    if answer.kind == "reported" and any(denies_delivery(n.text) for n in notes.values()):
+        raise ValueError("Cannot treat a denial as proof of delivery")
     if answer.kind == "conflict" and len(refs) < 2:
         raise ValueError("Missing conflicting source")
     if answer.kind in {"planned", "correction"} and not any(notes[k].author == "supplier" for k in refs):
