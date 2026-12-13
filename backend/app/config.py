@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.gemini import DEFAULT_MODEL
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -37,7 +39,7 @@ class Settings(BaseSettings):
     auto_approve_max_amount: Decimal = Field(default=Decimal("5000.00"))
 
     gemini_api_key: str = Field(default="")
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default=DEFAULT_MODEL)
     copilot_gemini_enabled: bool = False
     n8n_webhook_base_url: str = Field(default="")
     n8n_ingest_webhook_path: str = Field(default="webhook/reconflow-ingest")

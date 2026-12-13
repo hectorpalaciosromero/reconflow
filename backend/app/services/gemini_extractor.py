@@ -6,6 +6,7 @@ import httpx
 
 from app.config import Settings
 from app.errors import ExtractionError
+from app.gemini import response_text
 from app.schemas import ExtractedInvoicePayload
 
 
@@ -86,23 +87,24 @@ class GeminiExtractor:
                 }
             ],
             "generationConfig": {
-                "temperature": 0,
                 "responseMimeType": "application/json",
                 "responseSchema": GEMINI_RESPONSE_SCHEMA,
             },
         }
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, params={"key": self.api_key}, json=request_body)
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(url, headers={"x-goog-api-key": self.api_key}, json=request_body)
+        except httpx.HTTPError as exc:
+            raise ExtractionError("Gemini extraction service is unavailable") from exc
 
         if response.status_code >= 400:
             raise ExtractionError(f"Gemini extraction returned HTTP {response.status_code}")
 
-        data = response.json()
         try:
-            raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            raw_text = response_text(response.json())
             parsed = json.loads(raw_text)
             parsed["extraction_source"] = "GEMINI_FALLBACK"
             return ExtractedInvoicePayload.model_validate(parsed)
         except (KeyError, IndexError, ValueError, TypeError) as exc:
-            raise ExtractionError(f"Invalid structured output from Gemini: {exc}") from exc
+            raise ExtractionError("Invalid structured output from Gemini") from exc

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -7,7 +8,9 @@ import pytest
 from sqlalchemy import select
 
 from app.copilot.knowledge import search_policy
+from app.gemini import response_text
 from app.models import GoodsReceipt, PurchaseOrder
+from app.services.gemini_extractor import GeminiExtractor
 
 NOTE = {"order": "PO-2026-1002", "sku": "SKU-VALVE-40",
         "author": "supplier", "text": "We delivered the other twenty."}
@@ -113,6 +116,30 @@ def test_bilingual_policy_search():
     assert search_policy("límite de aprobación")[0]["id"] == "P2"
     assert search_policy("receipt evidence")[0]["id"] == "P1"
     assert not search_policy("xyz___unrelated")
+
+
+def test_gemini_response_uses_only_final_text():
+    parts = [{"thought": True, "text": "ignored"}, {"text": "{"}, {"text": "}"}]
+    assert response_text({"candidates": [{"content": {"parts": parts}}]}) == "{}"
+    with pytest.raises(ValueError):
+        response_text({"candidates": [{"content": {"parts": []}}]})
+
+
+def test_pdf_extraction_sends_key_in_header_and_uses_final_text(monkeypatch, test_settings):
+    test_settings.gemini_api_key = "test-only"
+    raw = (Path(__file__).resolve().parents[2] / "samples/02_qty_mismatch_payload.json").read_text()
+
+    async def simulate(self, url, *, headers, json):
+        assert "test-only" not in url and "test-only" not in str(json)
+        assert headers["x-goog-api-key"] == "test-only"
+        parts = [{"thought": True, "text": "ignore"}, {"text": raw}]
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", simulate)
+    extractor = GeminiExtractor(test_settings)
+    invoice = asyncio.run(extractor.extract_from_binary(b"%PDF-test", "application/pdf"))
+    assert invoice.invoice_number == "F002-000881"
+    assert invoice.extraction_source == "GEMINI_FALLBACK"
 
 
 @pytest.mark.parametrize("statement", [

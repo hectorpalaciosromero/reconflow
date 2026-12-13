@@ -318,7 +318,7 @@ export function runSandboxScenario(
           stage: "EXTRACTION",
           actor: "SYSTEM:GEMINI_FALLBACK",
           action: "PAYLOAD_EXTRACTED",
-          details: { model: "gemini-2.5-flash", schema_validated: true },
+          details: { simulation: true, schema_validated: true },
           correlation_id: correlationId,
           created_at: now,
         },

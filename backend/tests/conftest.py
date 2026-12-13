@@ -39,6 +39,8 @@ def test_settings(tmp_path: Path) -> Settings:
     db_file = tmp_path / "test_reconflow.db"
     return Settings(
         app_env="test",
+        gemini_api_key="",
+        copilot_gemini_enabled=False,
         database_url=f"sqlite+pysqlite:///{db_file.as_posix()}",
         redis_url="",
         hmac_secret="test_only_hmac_signing_secret_minimum_32_bytes",

@@ -13,6 +13,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.gemini import DEFAULT_MODEL, response_text
+
 TOOLS = frozenset({"get_invoice", "get_purchase_order", "get_goods_receipts",
                    "search_documents", "search_policy", "get_audit_history"})
 SEARCHES = {"search_documents", "search_policy"}
@@ -62,10 +64,10 @@ class Gemini:
             "systemInstruction": {"parts": [{"text": SYSTEM}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(prompt, ensure_ascii=False)}]}],
             "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema,
-                                 "temperature": 0, "maxOutputTokens": 2048},
+                                 "maxOutputTokens": 4096},
         })
         response.raise_for_status()
-        return Step.model_validate_json(response.json()["candidates"][0]["content"]["parts"][0]["text"])
+        return Step.model_validate_json(response_text(response.json()))
 
 
 async def run(session: ClientSession, planner: Planner, question: str) -> tuple[Step, list[str]]:
@@ -108,7 +110,7 @@ async def main(options: argparse.Namespace, key: str) -> None:
         args += ["--invoice-id", str(options.invoice_id), "--port", str(options.port)]
     params = StdioServerParameters(command=sys.executable, args=args,
                                    cwd=str(Path(__file__).resolve().parents[1]))
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     async with asyncio.timeout(75), httpx.AsyncClient(timeout=18, trust_env=False) as http:
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
             await session.initialize()

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from app.config import Settings
 from app.copilot.cases import Note
 from app.copilot.knowledge import normalize
+from app.gemini import response_text
 
 Kind = Literal["unknown", "reported", "planned", "correction", "conflict"]
 
@@ -75,14 +76,14 @@ async def assess_with_gemini(
     request = {
         "systemInstruction": {"parts": [{"text": instructions}, {"text": json.dumps(policies)}]},
         "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
-        "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
+        "generationConfig": {"maxOutputTokens": 4096, "responseMimeType": "application/json",
                              "responseSchema": schema},
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent"
     async with httpx.AsyncClient(timeout=12, trust_env=False) as http:
         result = await http.post(url, headers={"x-goog-api-key": settings.gemini_api_key}, json=request)
         result.raise_for_status()
-        raw = result.json()["candidates"][0]["content"]["parts"][0]["text"]
+        raw = response_text(result.json())
     answer = Assessment.model_validate_json(raw)
     refs = set(answer.citations)
     if not refs.issubset(notes) or len(refs) != len(answer.citations):

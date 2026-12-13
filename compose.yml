@@ -67,7 +67,7 @@ services:
       AUTO_APPROVE_MAX_AMOUNT: ${AUTO_APPROVE_MAX_AMOUNT:-5000.00}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       COPILOT_GEMINI_ENABLED: ${COPILOT_GEMINI_ENABLED:-false}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n-main:5678}
     volumes:
       - storage_data:/var/lib/reconflow/storage
