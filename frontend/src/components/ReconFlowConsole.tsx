@@ -55,7 +55,7 @@ const SAMPLE_CLEAN_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </cac:InvoiceLine>
 </Invoice>`;
 
-export function ReconFlowConsole() {
+export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolean }) {
   const [mode, setMode] = useState<ConsoleMode>("sandbox");
   const [backendReachable, setBackendReachable] = useState(false);
   const [invoices, setInvoices] = useState<InvoiceDetail[]>(() =>
@@ -69,7 +69,9 @@ export function ReconFlowConsole() {
   const [activeTab, setActiveTab] = useState<"invoices" | "dlq" | "orders">("invoices");
   const [searchQuery, setSearchQuery] = useState("");
   const [archOpen, setArchOpen] = useState(false);
-  const [investigation, setInvestigation] = useState<InvoiceDetail | "demo" | null>(null);
+  const [investigation, setInvestigation] = useState<InvoiceDetail | "demo" | null>(
+    initialDemo ? "demo" : null
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
 
@@ -114,7 +116,7 @@ export function ReconFlowConsole() {
         const data = (await res.json()) as { mode?: ConsoleMode; backendReachable?: boolean };
         const reachable = Boolean(data.backendReachable);
         setBackendReachable(reachable);
-        if (reachable) {
+        if (reachable && !initialDemo) {
           setMode("live");
           await loadLiveState();
         }
@@ -126,7 +128,7 @@ export function ReconFlowConsole() {
     return () => {
       active = false;
     };
-  }, [loadLiveState]);
+  }, [initialDemo, loadLiveState]);
 
   const handleModeChange = useCallback(
     async (nextMode: ConsoleMode) => {
@@ -281,7 +283,7 @@ export function ReconFlowConsole() {
             subtotal_amount: "4500.00",
             tax_amount: "810.00",
             total_amount: "5310.00",
-            extraction_source: "GEMINI_FALLBACK",
+            extraction_source: "STRUCTURED_PAYLOAD",
           });
         } else {
           const badPdf = new File([`%PDF-1.4\n%Halluc ${corrId}`], "03_math_error.pdf", {
@@ -304,7 +306,7 @@ export function ReconFlowConsole() {
             subtotal_amount: "4500.00",
             tax_amount: "810.00",
             total_amount: "5999.00",
-            extraction_source: "GEMINI_FALLBACK",
+            extraction_source: "STRUCTURED_PAYLOAD",
           });
         }
       } finally {

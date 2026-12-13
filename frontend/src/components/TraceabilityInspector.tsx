@@ -232,7 +232,11 @@ export function TraceabilityInspector({
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#6E7C8F]">
                   <Clock className="h-2.5 w-2.5" />
-                  {new Date(entry.created_at).toLocaleTimeString()}
+                  <time dateTime={entry.created_at}>
+                    {entry.created_at.endsWith("Z")
+                      ? entry.created_at.slice(11, 19) + " UTC"
+                      : new Date(entry.created_at).toLocaleTimeString()}
+                  </time>
                 </span>
               </div>
               <div className="font-mono text-[10px] text-[#7D8B9D]">{entry.actor}</div>

@@ -10,14 +10,14 @@ interface ArchitectureDrawerProps {
 
 const TRADE_OFFS = [
   {
-    title: "1. Killed Long-Lived n8n Wait Nodes",
+    title: "1. Short workflow runs",
     decision:
-      "n8n executions run short and exit cleanly. Pending invoices persist as NEEDS_REVIEW in PostgreSQL; human callbacks trigger a separate atomic transition (UPDATE ... WHERE status = 'NEEDS_REVIEW').",
+      "PostgreSQL stores pending invoices as NEEDS_REVIEW. A separate workflow applies the reviewer’s decision only if that status still holds.",
   },
   {
-    title: "2. XML First — LLM Strictly as Fallback",
+    title: "2. Extraction and verification",
     decision:
-      "Electronic UBL 2.1 XML invoices are parsed deterministically with defusedxml at $0 LLM cost. Gemini Structured Output runs only on unstructured PDFs/scans, and FastAPI audits every line with Decimal math.",
+      "ReconFlow parses UBL XML locally and can use Gemini for PDF or image extraction. FastAPI checks line totals with Decimal and groups split lines by SKU before comparing quantities.",
   },
   {
     title: "3. Signed HITL Callbacks (HMAC + Nonce + Role Ceiling)",
@@ -25,9 +25,19 @@ const TRADE_OFFS = [
       "Approval buttons embed an HMAC-SHA256 payload, TTL expiration, and single-use database nonce, enforced against approver spending ceilings (Analyst $5k / Manager $50k / CFO).",
   },
   {
-    title: "4. Claim-Check StoragePort Without Choking Redis",
+    title: "4. Document storage",
     decision:
       "Raw binaries write immediately to Local Disk (dev) or MinIO S3 (--profile prod) behind StoragePort. Only SHA-256 hashes and storage URIs travel across n8n Queue Mode and Redis.",
+  },
+  {
+    title: "5. Copilot and evidence",
+    decision:
+      "Copilot compares the latest receipts with the original match. It links each finding to its sources and can ask Gemini to classify statements. Only posted receipts count toward the received quantity.",
+  },
+  {
+    title: "6. Read-only MCP tools",
+    decision:
+      "A separate terminal agent can query one invoice, its order, receipts, event history, document references and policies. It checks citations against the tools used. Reviewers keep control of approvals.",
   },
 ];
 
@@ -81,7 +91,10 @@ export function ArchitectureDrawer({ open, onClose }: ArchitectureDrawerProps) {
    ├─► 01-invoice-ingestion    ──► UBL XML ($0) | Gemini PDF Fallback
    ├─► 02-three-way-match      ──► PO vs Goods Receipt vs Invoice (Decimal)
    ├─► 03-hitl-decision        ──► HMAC + Nonce + Role Ceiling -> Atomic UPDATE
-   └─► 04-dlq-error-handler    ──► Error Trigger -> dead_letter_events + Replay`}
+   └─► 04-dlq-error-handler    ──► Error Trigger -> dead_letter_events + Replay
+
+[Copilot console] ──► FastAPI investigation ──► Case + policies + optional note review
+[Terminal agent]  ──► Local MCP over stdio ──► Demo fixture or one local API case`}
         </pre>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2">

@@ -60,7 +60,8 @@ function uid(prefix: string): string {
 }
 
 export function createInitialSandboxInvoices(): InvoiceDetail[] {
-  const now = new Date().toISOString();
+  // Keep the seed identical in statically generated HTML and the hydrated client.
+  const now = "2026-05-12T14:30:00.000Z";
   return [
     {
       id: "inv-seed-1001",
