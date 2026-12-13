@@ -24,7 +24,7 @@ def classify(notes: dict[str, Note]) -> Assessment:
     claims: dict[str, str] = {}
     for key, note in notes.items():
         text = normalize(note.text)
-        if re.search(r"\b(ignora|ignore|autoriza|approve|aprueba|quizas|podrian|posible|perhaps)\b", text):
+        if re.search(r"\b(ignora|ignore|autoriza|approve|aprueba|quizas|podrian|posible|perhaps)\b", text) or "?" in text:
             continue
         if re.search(r"\b(rectifico|correccion|correction|disregard my|retract)\b", text):
             claims = {k: v for k, v in claims.items() if notes[k].author != note.author}
@@ -36,13 +36,15 @@ def classify(notes: dict[str, Note]) -> Assessment:
             r"no hubo entrega|solo llegaron|faltaron|no recibimos|did not receive|only received|not delivered", text
         ):
             claims[key] = "short"
-        elif re.search(r"\b(no entregamos|no se entrego|not received|not shipped|not delivered|not confirmed)\b", text):
+        elif re.search(r"\b(no entregamos|no se entrego|no acredita|no confirma|no fue entregad[oa]|not received|not shipped|not delivered|not confirmed|never delivered)\b", text):
             continue
         elif note.author == "supplier" and re.search(
             r"enviaremos|van en el camion|reservadas para|despacharemos|will ship|scheduled for|will deliver", text
         ):
             claims[key] = "planned"
-        elif re.search(r"\b(dejo|entregamos|entregad[ao]s?|acuse firmado|delivered|dropped off|signed for)\b", text):
+        elif re.search(r"\b(dejo|entregamos|entregad[ao]s?|acuse firmado|delivered|dropped off|signed for)\b", text) or re.search(
+            r"\b(remito|guia|constancia|comprobante)\b.{0,60}\b(acredita|confirma)\b.{0,80}\b(destino|entrega|recepcion)\b", text
+        ):
             claims[key] = "reported"
     states = set(claims.values())
     if "reported" in states and (states & {"short", "planned", "correction"}):

@@ -43,6 +43,26 @@ jobs:
       - name: Run pytest suite
         working-directory: backend
         run: pytest -v
+      - name: Evaluate Copilot offline and verify generated browser cases
+        working-directory: backend
+        run: |
+          python -m evals.run
+          python -m evals.export_demo --check
+
+  mcp-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-mcp.txt
+      - name: Check the stdio protocol and all six read-only tools
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements-mcp.txt
+          python -m evals.check_mcp
 
   workflow-checks:
     runs-on: ubuntu-latest

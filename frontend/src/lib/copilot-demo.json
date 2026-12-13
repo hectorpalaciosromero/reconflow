@@ -57,7 +57,7 @@
         {
           "kind": "limit",
           "title": "Above automatic limit",
-          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "text": "Total USD 5,310.00 · Limit USD 5,000.00. Requires FINANCE_MANAGER.",
           "refs": [
             "F",
             "O",
@@ -126,6 +126,7 @@
             "R",
             "P1",
             "P3",
+            "P4",
             "M1"
           ],
           "tone": "attention"
@@ -133,7 +134,7 @@
         {
           "kind": "limit",
           "title": "Above automatic limit",
-          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "text": "Total USD 5,310.00 · Limit USD 5,000.00. Requires FINANCE_MANAGER.",
           "refs": [
             "F",
             "O",
@@ -206,6 +207,7 @@
           "refs": [
             "F",
             "R",
+            "P1",
             "P4"
           ],
           "tone": "clear"
@@ -213,7 +215,7 @@
         {
           "kind": "limit",
           "title": "Above automatic limit",
-          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "text": "Total USD 5,310.00 · Limit USD 5,000.00. Requires FINANCE_MANAGER.",
           "refs": [
             "F",
             "O",
@@ -257,6 +259,11 @@
           "id": "P4",
           "title": "Order and SKU · v1",
           "text": "Match the current order and SKU. Discard unrelated messages. A correction supersedes an earlier statement from the same source."
+        },
+        {
+          "id": "P1",
+          "title": "Receipt evidence · v1",
+          "text": "Only posted goods receipts count. A supplier message or a delivery note is a claim, not a warehouse posting."
         }
       ],
       "action": "Route to FINANCE_MANAGER",

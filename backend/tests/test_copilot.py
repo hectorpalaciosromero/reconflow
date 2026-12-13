@@ -113,3 +113,22 @@ def test_bilingual_policy_search():
     assert search_policy("límite de aprobación")[0]["id"] == "P2"
     assert search_policy("receipt evidence")[0]["id"] == "P1"
     assert not search_policy("xyz___unrelated")
+
+
+@pytest.mark.parametrize("statement", [
+    "¿Fueron entregadas las piezas?", "No fue entregado el saldo.",
+    "The balance was never delivered.", "El remito no acredita la recepción.",
+])
+def test_question_or_negation_is_not_a_delivery(client, invoice, statement):
+    response = client.post(invoice + "/investigate", json={"notes": [{**NOTE, "text": statement}]})
+    assert response.json()["findings"][0]["kind"] == "unknown"
+
+
+def test_conflicting_claims_keep_both_citations(client, invoice):
+    notes = [
+        {**NOTE, "author": "warehouse", "text": "Only received 80."},
+        {**NOTE, "text": "La guía de la ruta norte confirma recepción en destino."},
+    ]
+    finding = client.post(invoice + "/investigate", json={"notes": notes}).json()["findings"][0]
+    assert finding["kind"] == "conflict"
+    assert {"M1", "M2"}.issubset(finding["refs"])

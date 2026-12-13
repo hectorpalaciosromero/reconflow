@@ -63,9 +63,9 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
             for r in case.receipts) or "No posted receipt found."),
     ]
     # Domain-specific retrieval queries keep mandatory policies independent of message content.
-    queries = ["approval limit", "order sku"]
+    queries = ["approval limit", "order sku", "receipt evidence"]
     if gaps:
-        queries += ["receipt evidence", "missing goods"]
+        queries.append("missing goods")
     if flags:
         queries.append("other exceptions")
     policies = [search_policy(query, 1)[0] for query in queries]
@@ -110,11 +110,11 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
         findings.append(Finding(
             kind=assessment.kind, tone="attention", title=f"{line.pending} pending · {line.sku}",
             text=f"{line.billed} billed, {line.received} recorded.{amount} {context}",
-            refs=["F", "R", "P1", "P3", *assessment.citations],
+            refs=["F", "R", "P1", "P3", *(["P4"] if request.notes else []), *assessment.citations],
         ))
     if not gaps:
         findings.append(Finding(kind="covered", tone="clear", title="No receipt shortage",
-                                text="Posted quantities cover the billed items.", refs=["F", "R", "P4"]))
+                                text="Posted quantities cover the billed items.", refs=["F", "R", "P1", "P4"]))
     if flags:
         findings.append(Finding(kind="exceptions", tone="attention", title="Review additional exceptions",
                                 text=" · ".join(flags), refs=["O", "F", "P5"]))
@@ -122,8 +122,8 @@ async def investigate(case: CaseFile, request: Investigation, settings: Settings
     findings.append(Finding(
         kind="limit" if above else "within_limit", tone="attention" if above else "clear",
         title="Above automatic limit" if above else "Within automatic limit",
-        text=f"{case.currency} {case.total:.2f} against {case.limit:.2f}."
-             + (f" Review route: {role}." if case.status == "NEEDS_REVIEW" else ""),
+        text=f"Total {case.currency} {case.total:,.2f} · Limit {case.currency} {case.limit:,.2f}."
+             + (f" Requires {role}." if case.status == "NEEDS_REVIEW" else ""),
         refs=["F", "O", "P2"],
     ))
     if case.receipts_changed:
