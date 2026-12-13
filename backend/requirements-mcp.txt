@@ -1,0 +1,3 @@
+# Separate environment. See docs/copilot.md.
+mcp==1.30.0
+httpx==0.28.1

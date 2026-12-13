@@ -1,0 +1,273 @@
+{
+  "case": {
+    "id": "00000000-0000-0000-0000-0000000003ea",
+    "invoice": "F002-000881",
+    "order": "PO-2026-1002",
+    "status": "NEEDS_REVIEW",
+    "currency": "USD",
+    "total": "5310.00",
+    "order_total": "5310.00",
+    "limit": "5000.00",
+    "required_role": "FINANCE_MANAGER",
+    "lines": [
+      {
+        "sku": "SKU-VALVE-40",
+        "ordered": "100",
+        "received": "80",
+        "billed": "100",
+        "pending": "20",
+        "unit_price": "45",
+        "flags": []
+      }
+    ],
+    "receipts": [
+      {
+        "number": "GR-2026-1002",
+        "quantities": {
+          "SKU-VALVE-40": "80"
+        }
+      }
+    ],
+    "flags": [],
+    "history": [
+      {
+        "stage": "3WAY_MATCH",
+        "action": "FLAGGED_FOR_HITL"
+      }
+    ],
+    "receipts_changed": false
+  },
+  "reports": [
+    {
+      "mode": "rules",
+      "notice": "",
+      "findings": [
+        {
+          "kind": "unknown",
+          "title": "20 pending · SKU-VALVE-40",
+          "text": "100 billed, 80 recorded. USD 900.00 before tax. The reason for the gap is unconfirmed.",
+          "refs": [
+            "F",
+            "R",
+            "P1",
+            "P3"
+          ],
+          "tone": "attention"
+        },
+        {
+          "kind": "limit",
+          "title": "Above automatic limit",
+          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "refs": [
+            "F",
+            "O",
+            "P2"
+          ],
+          "tone": "attention"
+        }
+      ],
+      "sources": [
+        {
+          "id": "F",
+          "title": "F002-000881",
+          "text": "Invoice total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "O",
+          "title": "PO-2026-1002",
+          "text": "Order total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "R",
+          "title": "Posted receipts",
+          "text": "GR-2026-1002 — SKU-VALVE-40 × 80"
+        },
+        {
+          "id": "P2",
+          "title": "Approval limit · v1",
+          "text": "Compare the invoice total including tax to the effective automatic limit. Exceeding it requires human review even when quantities match."
+        },
+        {
+          "id": "P4",
+          "title": "Order and SKU · v1",
+          "text": "Match the current order and SKU. Discard unrelated messages. A correction supersedes an earlier statement from the same source."
+        },
+        {
+          "id": "P1",
+          "title": "Receipt evidence · v1",
+          "text": "Only posted goods receipts count. A supplier message or a delivery note is a claim, not a warehouse posting."
+        },
+        {
+          "id": "P3",
+          "title": "Missing goods · v1",
+          "text": "Request the missing receipt or a correction. When accounts conflict, reconcile both statements against the receiving log."
+        }
+      ],
+      "action": "Request receiving records",
+      "draft": "Regarding F002-000881 / PO-2026-1002:\nSKU-VALVE-40 — 100 billed, 80 recorded. Please share the receiving record or confirm the outstanding quantity.",
+      "trace": [
+        "Invoice",
+        "Order",
+        "Receipts",
+        "Policy search",
+        "Cross-check"
+      ]
+    },
+    {
+      "mode": "rules",
+      "notice": "",
+      "findings": [
+        {
+          "kind": "reported",
+          "title": "20 pending · SKU-VALVE-40",
+          "text": "100 billed, 80 recorded. USD 900.00 before tax. Delivery was reported, but a message cannot establish receipt.",
+          "refs": [
+            "F",
+            "R",
+            "P1",
+            "P3",
+            "M1"
+          ],
+          "tone": "attention"
+        },
+        {
+          "kind": "limit",
+          "title": "Above automatic limit",
+          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "refs": [
+            "F",
+            "O",
+            "P2"
+          ],
+          "tone": "attention"
+        }
+      ],
+      "sources": [
+        {
+          "id": "F",
+          "title": "F002-000881",
+          "text": "Invoice total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "O",
+          "title": "PO-2026-1002",
+          "text": "Order total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "R",
+          "title": "Posted receipts",
+          "text": "GR-2026-1002 — SKU-VALVE-40 × 80"
+        },
+        {
+          "id": "P2",
+          "title": "Approval limit · v1",
+          "text": "Compare the invoice total including tax to the effective automatic limit. Exceeding it requires human review even when quantities match."
+        },
+        {
+          "id": "P4",
+          "title": "Order and SKU · v1",
+          "text": "Match the current order and SKU. Discard unrelated messages. A correction supersedes an earlier statement from the same source."
+        },
+        {
+          "id": "P1",
+          "title": "Receipt evidence · v1",
+          "text": "Only posted goods receipts count. A supplier message or a delivery note is a claim, not a warehouse posting."
+        },
+        {
+          "id": "P3",
+          "title": "Missing goods · v1",
+          "text": "Request the missing receipt or a correction. When accounts conflict, reconcile both statements against the receiving log."
+        },
+        {
+          "id": "M1",
+          "title": "Supplier · SKU-VALVE-40",
+          "text": "Our driver delivered the final 20 valves during the second shift."
+        }
+      ],
+      "action": "Verify delivery with the warehouse",
+      "draft": "Regarding F002-000881 / PO-2026-1002:\nSKU-VALVE-40 — 100 billed, 80 recorded. A delivery was reported. Could you verify it and share the posted receipt number?",
+      "trace": [
+        "Invoice",
+        "Order",
+        "Receipts",
+        "Policy search",
+        "Correspondence",
+        "Cross-check"
+      ]
+    },
+    {
+      "mode": "rules",
+      "notice": "",
+      "findings": [
+        {
+          "kind": "covered",
+          "title": "No receipt shortage",
+          "text": "Posted quantities cover the billed items.",
+          "refs": [
+            "F",
+            "R",
+            "P4"
+          ],
+          "tone": "clear"
+        },
+        {
+          "kind": "limit",
+          "title": "Above automatic limit",
+          "text": "USD 5310.00 against 5000.00. Review route: FINANCE_MANAGER.",
+          "refs": [
+            "F",
+            "O",
+            "P2"
+          ],
+          "tone": "attention"
+        },
+        {
+          "kind": "changed",
+          "title": "Receipts changed after matching",
+          "text": "Reconcile the updated records before a decision. The original match is unchanged.",
+          "refs": [
+            "R",
+            "O"
+          ],
+          "tone": "info"
+        }
+      ],
+      "sources": [
+        {
+          "id": "F",
+          "title": "F002-000881",
+          "text": "Invoice total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "O",
+          "title": "PO-2026-1002",
+          "text": "Order total USD 5310.00. SKU-VALVE-40 × 100"
+        },
+        {
+          "id": "R",
+          "title": "Posted receipts",
+          "text": "GR-2026-1002 — SKU-VALVE-40 × 80 · GR-2026-1002-B — SKU-VALVE-40 × 20"
+        },
+        {
+          "id": "P2",
+          "title": "Approval limit · v1",
+          "text": "Compare the invoice total including tax to the effective automatic limit. Exceeding it requires human review even when quantities match."
+        },
+        {
+          "id": "P4",
+          "title": "Order and SKU · v1",
+          "text": "Match the current order and SKU. Discard unrelated messages. A correction supersedes an earlier statement from the same source."
+        }
+      ],
+      "action": "Route to FINANCE_MANAGER",
+      "draft": "Please review F002-000881 against PO-2026-1002. The posted quantities now cover the billed items.",
+      "trace": [
+        "Invoice",
+        "Order",
+        "Receipts",
+        "Policy search",
+        "Cross-check"
+      ]
+    }
+  ]
+}
