@@ -1,4 +1,4 @@
-# ReconFlow — Event-Driven 3-Way Match & Document Reconciliation Engine
+# ReconFlow · Invoice reconciliation and investigation with MCP
 
 [![CI](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorpalaciosromero/reconflow/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel_Sandbox-000000?logo=vercel)](https://reconflow-flame.vercel.app)
@@ -6,6 +6,14 @@
 > **Interactive Console (Sandbox Mode):** [https://reconflow-flame.vercel.app](https://reconflow-flame.vercel.app) — test all 4 reconciliation scenarios, signed HITL approvals, and DLQ replay directly in the browser without local setup.
 
 ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Goods Receipt vs. Invoice**) using **n8n in Queue Mode** for asynchronous orchestration and **FastAPI + PostgreSQL** as the deterministic accounting core, backed by a **Next.js 16** traceability console.
+
+## Try ReconFlow Copilot
+
+Open the [local walkthrough](http://localhost:3000/copilot) or select **Try Copilot** in the console to investigate a synthetic invoice. The supplier billed 100 valves and the receiving log shows 80. Add the supplier email, then a second receipt. Watch the 20-unit discrepancy clear while the USD 5,310 invoice still needs review against the USD 5,000 limit. Every finding links to its evidence.
+
+Run `npm ci` and `npm run dev` from `frontend/` for the simulated demo. With the API connected, **Investigate with Copilot** loads a real case and lets the reviewer compare notes and copy an unsent draft. A separate Gemini client can choose among six read-only MCP tools over stdio. Both model integrations are optional.
+
+[Setup, capabilities, privacy and evaluation guide](docs/copilot.md) · [MCP server](backend/app/mcp_server.py) · [Agent](backend/app/mcp_agent.py) · [Synthetic evaluation cases](backend/evals/)
 
 ---
 
@@ -30,7 +38,7 @@ ReconFlow automates B2B accounts-payable reconciliation (**Purchase Order vs. Go
 ### Core Engineering Trade-offs
 
 1. **No long-lived n8n `Wait` nodes**: Workflow runs are stateless and short-lived. Pending exceptions transition to `NEEDS_REVIEW` in PostgreSQL; human approvals trigger a separate signed callback (`UPDATE ... WHERE status = 'NEEDS_REVIEW'`), preventing zombie executions or duplicate approvals across container restarts.
-2. **XML first, LLM strictly as fallback**: Electronic UBL XML invoices are parsed deterministically at zero token cost. Gemini (`Structured Output`) is invoked only for unstructured PDFs/images, and every extracted payload is still audited line-by-line with `Decimal` arithmetic in FastAPI.
+2. **XML first.** Electronic UBL XML is parsed locally. Gemini can extract unstructured PDFs or images. FastAPI verifies the arithmetic with `Decimal` and groups split lines by SKU. The separate Copilot workflow can interpret correspondence on request. The reconciliation engine retains control of all amounts and status changes.
 3. **HMAC-SHA256 + Single-Use Nonce + Role Ceilings**: Interactive approval buttons carry signed payloads with expiration, single-use database nonces, and approver amount ceilings.
 4. **Claim-Check Storage (`StoragePort`)**: Raw files are persisted immediately to disk (`dev`) or MinIO S3 (`--profile prod`); only SHA-256 hashes and storage URIs travel across Redis queues.
 
@@ -108,6 +116,8 @@ Fire the sample scenarios in `samples/`:
 | `POST` | `/api/v1/reconcile/{invoice_id}` | UBL XML / Gemini extraction, `Decimal` math audit, 3-way match engine |
 | `GET` | `/api/v1/invoices` | Filterable invoice ledger (`status`, `correlation_id`) |
 | `GET` | `/api/v1/invoices/{invoice_id}` | Full 3-way line breakdown and immutable audit timeline |
+| `GET` | `/api/v1/invoices/{invoice_id}/case` | Read-only case projection with current receipts and event names |
+| `POST` | `/api/v1/invoices/{invoice_id}/investigate` | Evidence, next step and unsent draft for a matched invoice |
 | `POST` | `/api/v1/invoices/{invoice_id}/decision` | Signed HITL transition (`HMAC-SHA256` + single-use nonce + role ceiling) |
 | `GET` / `POST` | `/api/v1/dlq` | Inspect or persist failed n8n workflow payloads |
 | `POST` | `/api/v1/dlq/{event_id}/replay` | Re-dispatch DLQ payload and increment replay counter |
