@@ -1,0 +1,115 @@
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.copilot.knowledge import search_policy
+from app.models import GoodsReceipt, PurchaseOrder
+
+NOTE = {"order": "PO-2026-1002", "sku": "SKU-VALVE-40",
+        "author": "supplier", "text": "We delivered the other twenty."}
+
+
+@pytest.fixture()
+def invoice(client):
+    raw = (Path(__file__).resolve().parents[2] / "samples/02_qty_mismatch_payload.json").read_text()
+    result = client.post("/api/v1/ingest", files={"file": ("test.pdf", b"%PDF-1.4 test", "application/pdf")},
+                         data={"dispatch_workflow": "false"})
+    path = "/api/v1/invoices/" + result.json()["invoice_id"]
+    matched = client.post("/api/v1/reconcile/" + result.json()["invoice_id"], json=json.loads(raw))
+    assert matched.json()["status"] == "NEEDS_REVIEW"
+    return path
+
+
+def test_projection_and_read_only_investigation(client, invoice):
+    before = client.get(invoice).json()
+    snapshot = client.get(invoice + "/case")
+    assert snapshot.headers["cache-control"] == "no-store"
+    assert snapshot.json()["lines"][0]["pending"] == "20"
+    assert snapshot.json()["required_role"] == "FINANCE_MANAGER"
+    response = client.post(invoice + "/investigate", json={"notes": [NOTE]})
+    report = response.json()
+    assert report["mode"] == "rules"
+    assert [f["kind"] for f in report["findings"]] == ["reported", "limit"]
+    assert "900.00" in report["findings"][0]["text"]
+    assert "M1" in report["findings"][0]["refs"]
+    assert "warehouse" in report["action"]
+    assert client.get(invoice).json() == before
+    for field in ("approval_token", "storage_uri", "file_hash", "supplier_tax_id", "nonce", "20559876543"):
+        assert field not in snapshot.text + response.text
+
+
+def test_new_receipt_preserves_total_limit_and_original_match(client, invoice, db_session):
+    order = db_session.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == NOTE["order"]))
+    db_session.add(GoodsReceipt(receipt_number="GR-SECOND", warehouse_location="WH-TEST", po_id=order.id,
+                                received_items=[{"sku": NOTE["sku"], "quantity": "20"}]))
+    db_session.commit()
+    report = client.post(invoice + "/investigate", json={}).json()
+    assert [f["kind"] for f in report["findings"]] == ["covered", "limit", "changed"]
+    assert "FINANCE_MANAGER" in report["action"]
+    assert client.get(invoice).json()["match_breakdown"]["lines"][0]["received_qty"] == "80"
+
+
+def test_unknown_not_ready_and_invalid_inputs(client, invoice):
+    assert client.get(f"/api/v1/invoices/{uuid4()}/case").status_code == 404
+    new = client.post("/api/v1/ingest", files={"file": ("new.pdf", b"new", "application/pdf")},
+                      data={"dispatch_workflow": "false"})
+    assert client.get("/api/v1/invoices/" + new.json()["invoice_id"] + "/case").status_code == 409
+    for invalid in ({"decision": "APPROVE"}, {"notes": [NOTE] * 7},
+                    {"notes": [{**NOTE, "text": "x" * 1201}]}):
+        assert client.post(invoice + "/investigate", json=invalid).status_code == 422
+
+
+def test_scope_and_explicit_opt_in(client, invoice, monkeypatch, test_settings):
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected external request")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", forbidden)
+    test_settings.gemini_api_key = "test"
+    payload = {"notes": [NOTE], "use_ai": True}
+    assert client.post(invoice + "/investigate", json=payload).json()["mode"] == "fallback"
+    test_settings.copilot_gemini_enabled = True
+    assert client.post(invoice + "/investigate", json={"notes": [NOTE]}).json()["mode"] == "rules"
+    payload["notes"] = [{**NOTE, "order": "OTHER"}, {**NOTE, "sku": "OTHER"}]
+    report = client.post(invoice + "/investigate", json=payload).json()
+    assert report["findings"][0]["kind"] == "unknown"
+    assert all(not src["id"].startswith("M") for src in report["sources"])
+
+
+@pytest.mark.parametrize("result, mode", [
+    ({"kind": "reported", "citations": ["M1"]}, "gemini"),
+    ({"kind": "reported", "citations": ["M999"]}, "fallback"),
+    ({"kind": "conflict", "citations": ["M1"]}, "fallback"),
+    ({"kind": "approve", "citations": ["M1"]}, "fallback"),
+    ({"kind": "reported", "citations": [], "amount": 0}, "fallback"),
+    (None, "fallback"),
+])
+def test_gemini_contract_keeps_decisions_local(client, invoice, monkeypatch, test_settings, result, mode):
+    test_settings.copilot_gemini_enabled = True
+    test_settings.gemini_api_key = "test-only"
+    raw = json.dumps(result)
+
+    async def simulate(self, url, *, headers, json):
+        assert "test-only" not in url
+        assert headers["x-goog-api-key"] == "test-only"
+        assert "F002" not in str(json) and NOTE["order"] not in str(json)
+        assert "5310" not in str(json) and "Receipt evidence" in str(json)
+        if result is None:
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"candidates": [{"content": {"parts": [{"text": raw}]}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", simulate)
+    data = client.post(invoice + "/investigate", json={"notes": [NOTE], "use_ai": True}).json()
+    assert data["mode"] == mode
+    assert data["findings"][1]["kind"] == "limit"
+    assert client.get(invoice).json()["status"] == "NEEDS_REVIEW"
+
+
+def test_bilingual_policy_search():
+    assert search_policy("límite de aprobación")[0]["id"] == "P2"
+    assert search_policy("receipt evidence")[0]["id"] == "P1"
+    assert not search_policy("xyz___unrelated")

@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.errors import register_exception_handlers
 from app.logging_config import CorrelationIdMiddleware, configure_logging
-from app.routers import decisions, dlq, health, ingest, orders, reconcile
+from app.routers import copilot, decisions, dlq, health, ingest, orders, reconcile
 
 
 def create_app() -> FastAPI:
@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(orders.router)
+    app.include_router(copilot.router)
     app.include_router(ingest.router)
     app.include_router(reconcile.router)
     app.include_router(decisions.router)
