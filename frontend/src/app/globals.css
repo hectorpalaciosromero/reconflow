@@ -11,6 +11,21 @@
 }
 
 @layer base {
+  button:enabled {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid #5eead4;
+    outline-offset: 3px;
+  }
+  body:has(dialog[open]) {
+    overflow: hidden;
+  }
+  dialog {
+    color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: #334155 #0d131e;
+  }
   html,
   body {
     background-color: #090b0f;

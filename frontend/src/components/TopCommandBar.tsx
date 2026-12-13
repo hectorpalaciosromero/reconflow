@@ -9,6 +9,7 @@ import {
   Search,
   ShieldAlert,
   Upload,
+  Sparkles,
 } from "lucide-react";
 import type { ConsoleMode, ScenarioId } from "@/lib/types";
 
@@ -21,6 +22,7 @@ interface TopCommandBarProps {
   onTriggerScenario: (scenario: ScenarioId) => void;
   onUploadFile: (file: File) => void;
   onOpenArchitecture: () => void;
+  onOpenDemo: () => void;
   busy: boolean;
 }
 
@@ -33,6 +35,7 @@ export function TopCommandBar({
   onTriggerScenario,
   onUploadFile,
   onOpenArchitecture,
+  onOpenDemo,
   busy,
 }: TopCommandBarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -46,9 +49,9 @@ export function TopCommandBar({
               RF
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-base font-semibold tracking-tight text-[#F0F4F8]">
-                  ReconFlow Traceability Console
+                  ReconFlow
                 </h1>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
@@ -66,12 +69,19 @@ export function TopCommandBar({
                 </span>
               </div>
               <p className="text-xs text-[#8B98A9]">
-                Event-driven 3-Way Match (PO · Goods Receipt · Invoice) · n8n Queue Mode + FastAPI Decimal Core
+                Invoice reconciliation · Orders, receipts and exceptions
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenDemo}
+              className="inline-flex min-h-9 items-center gap-2 rounded-md border border-teal-300/40 bg-teal-400/10 px-3 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/20"
+            >
+              <Sparkles size={15} /> Try Copilot
+            </button>
             <div
               className="inline-flex rounded-md border border-[#1F2733] bg-[#10141B] p-0.5 text-xs"
               role="group"

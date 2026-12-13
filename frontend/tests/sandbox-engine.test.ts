@@ -1,10 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import demo from "../src/lib/copilot-demo.json" with { type: "json" };
 import {
   applySandboxDecision,
   createInitialSandboxInvoices,
   runSandboxScenario,
 } from "../src/lib/sandbox-engine.ts";
+
+test("Copilot follows the ledger and distinguishes email from posted receipt", () => {
+  const invoice = runSandboxScenario("qty-mismatch", [], []).invoices[0];
+  assert.equal(demo.case.invoice, invoice.invoice_number);
+  assert.equal(demo.case.order, invoice.po_number);
+  assert.equal(demo.case.total, invoice.computed_total);
+  assert.equal(demo.case.lines[0].received, invoice.match_breakdown?.lines[0].received_qty);
+  assert.deepEqual(demo.reports.map((report) => report.findings[0].kind),
+    ["unknown", "reported", "covered"]);
+  for (const report of demo.reports) {
+    assert.equal(report.mode, "rules");
+    assert.ok(report.findings.some((finding) => finding.kind === "limit"));
+    for (const finding of report.findings) {
+      for (const ref of finding.refs) {
+        assert.ok(report.sources.some((source) => source.id === ref));
+      }
+    }
+  }
+  assert.equal(demo.reports[0].findings[0].title, demo.reports[1].findings[0].title);
+  assert.match(demo.reports[2].action, /FINANCE_MANAGER/);
+  assert.ok(!JSON.stringify(demo).includes("approval_token"));
+});
 
 test("clean-xml scenario auto-approves with zero LLM usage", () => {
   const initial = createInitialSandboxInvoices();

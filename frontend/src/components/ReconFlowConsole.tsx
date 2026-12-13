@@ -18,6 +18,7 @@ import type {
   ToastNotice,
 } from "@/lib/types";
 import { ArchitectureDrawer } from "./ArchitectureDrawer";
+import { CopilotDialog } from "./CopilotDialog";
 import { DlqPanel } from "./DlqPanel";
 import { InvoiceLedgerTable } from "./InvoiceLedgerTable";
 import { TopCommandBar } from "./TopCommandBar";
@@ -68,6 +69,7 @@ export function ReconFlowConsole() {
   const [activeTab, setActiveTab] = useState<"invoices" | "dlq" | "orders">("invoices");
   const [searchQuery, setSearchQuery] = useState("");
   const [archOpen, setArchOpen] = useState(false);
+  const [investigation, setInvestigation] = useState<InvoiceDetail | "demo" | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
 
@@ -232,7 +234,8 @@ export function ReconFlowConsole() {
         setInvoices(outcome.invoices);
         setDlqEvents(outcome.dlqEvents);
         if (outcome.selectedInvoiceId) setSelectedId(outcome.selectedInvoiceId);
-        if (scenario === "math-hallucination") setActiveTab("invoices");
+        setActiveTab("invoices");
+        setSearchQuery("");
         pushNotice({
           tone: outcome.noticeTone,
           title: outcome.noticeTitle,
@@ -529,8 +532,8 @@ export function ReconFlowConsole() {
   }, [invoices, searchQuery]);
 
   const selectedInvoice = useMemo(
-    () => invoices.find((inv) => inv.id === selectedId) ?? filteredInvoices[0] ?? null,
-    [filteredInvoices, invoices, selectedId]
+    () => filteredInvoices.find((inv) => inv.id === selectedId) ?? filteredInvoices[0] ?? null,
+    [filteredInvoices, selectedId]
   );
 
   const kpis = useMemo(() => {
@@ -551,6 +554,7 @@ export function ReconFlowConsole() {
         onTriggerScenario={handleTriggerScenario}
         onUploadFile={handleUploadFile}
         onOpenArchitecture={() => setArchOpen(true)}
+        onOpenDemo={() => setInvestigation("demo")}
         busy={busy}
       />
 
@@ -623,7 +627,7 @@ export function ReconFlowConsole() {
         </section>
 
         {/* Sub-navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-[#1F2733]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#1F2733]">
           <button
             type="button"
             onClick={() => setActiveTab("invoices")}
@@ -661,16 +665,21 @@ export function ReconFlowConsole() {
 
         {activeTab === "invoices" && (
           <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-7">
+            <div className="min-w-0 lg:col-span-7">
               <InvoiceLedgerTable
                 invoices={filteredInvoices}
                 selectedId={selectedInvoice?.id ?? null}
                 onSelect={setSelectedId}
               />
             </div>
-            <div className="lg:col-span-5">
+            <div className="min-w-0 lg:col-span-5">
               <TraceabilityInspector
+                key={selectedInvoice?.id}
                 invoice={selectedInvoice}
+                onInvestigate={mode === "live" && selectedInvoice?.match_breakdown?.lines?.length
+                  ? () => setInvestigation(selectedInvoice)
+                  : mode === "sandbox" && selectedInvoice?.invoice_number === "F002-000881"
+                    && selectedInvoice.status === "NEEDS_REVIEW" ? () => setInvestigation("demo") : undefined}
                 onDecision={handleDecision}
                 busy={busy}
               />
@@ -708,6 +717,9 @@ export function ReconFlowConsole() {
       </main>
 
       <ArchitectureDrawer open={archOpen} onClose={() => setArchOpen(false)} />
+      {investigation && (
+        <CopilotDialog invoice={investigation} onClose={() => setInvestigation(null)} />
+      )}
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function InvoiceLedgerTable({
               <th className="px-3 py-3 font-medium">PO Ref</th>
               <th className="px-3 py-3 font-medium">Extractor</th>
               <th className="px-3 py-3 text-right font-medium">Total</th>
-              <th className="px-3 py-3 text-right font-medium">Variance</th>
+              <th className="px-3 py-3 text-right font-medium">vs. PO</th>
               <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-4 py-3 font-medium">X-Correlation-ID</th>
             </tr>
@@ -55,9 +55,12 @@ export function InvoiceLedgerTable({
                   }`}
                 >
                   <td className="px-4 py-3">
-                    <div className="font-medium text-[#E6EDF3]">
+                    <button type="button" aria-pressed={isSelected} onClick={(event) => {
+                      event.stopPropagation();
+                      onSelect(inv.id);
+                    }} className="font-medium text-[#E6EDF3] hover:underline">
                       {inv.invoice_number ?? inv.filename}
-                    </div>
+                    </button>
                     <div className="font-mono text-[11px] text-[#7D8B9D]">
                       sha256:{inv.file_hash.slice(0, 12)}...
                     </div>

@@ -7,6 +7,7 @@ import {
   Lock,
   Send,
   ShieldCheck,
+  Sparkles,
   Terminal,
   XCircle,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { StatusBadge } from "./StatusBadge";
 
 interface TraceabilityInspectorProps {
   invoice: InvoiceDetail | null;
+  onInvestigate?: () => void;
   onDecision: (
     invoiceId: string,
     decision: "APPROVE" | "REJECT",
@@ -26,11 +28,12 @@ interface TraceabilityInspectorProps {
 
 export function TraceabilityInspector({
   invoice,
+  onInvestigate,
   onDecision,
   busy,
 }: TraceabilityInspectorProps) {
   const [selectedRole, setSelectedRole] = useState<ApproverRole>("FINANCE_MANAGER");
-  const [comment, setComment] = useState("Verified physical dock count with warehouse supervisor");
+  const [comment, setComment] = useState("");
   const [showRawJson, setShowRawJson] = useState(false);
 
   if (!invoice) {
@@ -81,7 +84,7 @@ export function TraceabilityInspector({
                   <th className="px-2 py-2 text-right font-medium">PO</th>
                   <th className="px-2 py-2 text-right font-medium">Rec&apos;d</th>
                   <th className="px-2 py-2 text-right font-medium">Billed</th>
-                  <th className="px-2.5 py-2 text-right font-medium">Variance</th>
+                  <th className="px-2.5 py-2 text-right font-medium">vs. received</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#171D27] tabular-nums">
@@ -113,7 +116,7 @@ export function TraceabilityInspector({
                           Number(line.variance_amount) !== 0 ? "text-amber-300" : "text-[#94A3B8]"
                         }`}
                       >
-                        ${Number(line.variance_amount).toFixed(2)}
+                        {invoice.currency} {Number(line.variance_amount).toFixed(2)}
                       </td>
                     </tr>
                   );
@@ -127,6 +130,13 @@ export function TraceabilityInspector({
           </div>
         )}
       </section>
+
+      {onInvestigate && (
+        <button type="button" onClick={onInvestigate} disabled={busy}
+          className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-teal-300/30 bg-teal-400/10 px-3 text-sm font-medium text-teal-200 hover:bg-teal-400/20 disabled:opacity-50">
+          <Sparkles size={16} /> Investigate with Copilot
+        </button>
+      )}
 
       {/* Interactive HITL Telegram Card Preview */}
       {invoice.status === "NEEDS_REVIEW" && (
@@ -168,6 +178,7 @@ export function TraceabilityInspector({
               <input
                 type="text"
                 value={comment}
+                placeholder="Add a verified observation"
                 onChange={(e) => setComment(e.target.value)}
                 className="h-8 rounded border border-[#2B3340] bg-[#0B0E14] px-2 text-xs text-white focus:border-[#3B82F6] focus:outline-none"
               />

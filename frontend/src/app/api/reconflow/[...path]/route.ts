@@ -49,6 +49,7 @@ async function forward(request: NextRequest, context: RouteParams): Promise<Next
     const upstream = await fetch(targetUrl, init);
     const bodyText = await upstream.text();
     const outHeaders = new Headers();
+    outHeaders.set("Cache-Control", "no-store");
     const upstreamType = upstream.headers.get("content-type");
     const upstreamCorr = upstream.headers.get("x-correlation-id");
     if (upstreamType) outHeaders.set("content-type", upstreamType);
