@@ -2,10 +2,18 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.gemini import DEFAULT_MODEL
+
+
+class Reviewer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    role: Literal["FINANCE_ANALYST", "FINANCE_MANAGER", "CFO"]
+    orders: list[str] = Field(min_length=1)
+    telegram_id: int | None = Field(default=None, gt=0)
 
 
 class Settings(BaseSettings):
@@ -41,6 +49,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(default="")
     gemini_model: str = Field(default=DEFAULT_MODEL)
     copilot_gemini_enabled: bool = False
+    reviewers: dict[str, Reviewer] = Field(default_factory=dict)
+    workflow_api_key: str = Field(default="", repr=False)
+    telegram_chat_id: str = ""
+    telegram_webhook_secret: str = Field(default="", repr=False)
     n8n_webhook_base_url: str = Field(default="")
     n8n_ingest_webhook_path: str = Field(default="webhook/reconflow-ingest")
 
@@ -57,8 +69,23 @@ class Settings(BaseSettings):
         return origins or ["http://localhost:3000"]
 
     def assert_production_ready(self) -> None:
-        if self.app_env == "production" and self.hmac_secret.startswith("changeme"):
-            raise RuntimeError("HMAC_SECRET must not use the example placeholder in production")
+        identities = [u.key_sha256 for u in self.reviewers.values()]
+        telegram = [u.telegram_id for u in self.reviewers.values() if u.telegram_id is not None]
+        if len(set(identities)) != len(identities) or len(set(telegram)) != len(telegram):
+            raise RuntimeError("Reviewer credentials and Telegram IDs must be unique")
+        if any(not 2 <= len(name) <= 100 for name in self.reviewers):
+            raise RuntimeError("Reviewer names must contain 2 to 100 characters")
+        if self.app_env == "production":
+            if not self.reviewers:
+                raise RuntimeError("Configure REVIEWERS before starting production")
+            if self.n8n_webhook_base_url and len(self.workflow_api_key) < 32:
+                raise RuntimeError("Configure a dedicated WORKFLOW_API_KEY for n8n")
+            if len(self.hmac_secret) < 32 or self.hmac_secret.startswith("changeme"):
+                raise RuntimeError("Configure a random HMAC_SECRET before starting production")
+
+    @property
+    def local_demo(self) -> bool:
+        return self.app_env != "production" and not self.reviewers
 
 
 @lru_cache

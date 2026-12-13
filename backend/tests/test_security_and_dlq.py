@@ -225,5 +225,5 @@ def test_purchase_orders_and_invoice_filters_and_reject_flow(
     )
     client.app.dependency_overrides[get_settings] = lambda: prod_settings  # type: ignore[union-attr]
     prod_res = client.post(f"/api/v1/invoices/{invoice_id}/sandbox-token")
-    assert prod_res.status_code == 403
+    assert prod_res.status_code == 401  # Anonymous production access stops before token issuance.
 

@@ -18,10 +18,12 @@ export async function GET(): Promise<NextResponse> {
       cache: "no-store",
     });
     clearTimeout(timer);
+    const details = res.ok ? await res.json() : {};
 
     return NextResponse.json({
       ok: true,
       mode: res.ok ? "live" : "sandbox",
+      requiresAuth: details.access === "authenticated",
       backendReachable: res.ok,
     });
   } catch {

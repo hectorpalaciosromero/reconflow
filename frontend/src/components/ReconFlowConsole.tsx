@@ -17,6 +17,7 @@ import type {
   ScenarioId,
   ToastNotice,
 } from "@/lib/types";
+import { fetchBackend, setReviewerKey } from "@/lib/backend";
 import { ArchitectureDrawer } from "./ArchitectureDrawer";
 import { CopilotDialog } from "./CopilotDialog";
 import { DlqPanel } from "./DlqPanel";
@@ -57,6 +58,8 @@ const SAMPLE_CLEAN_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolean }) {
   const [mode, setMode] = useState<ConsoleMode>("sandbox");
+  const [requiresAuth, setRequiresAuth] = useState(false);
+  const [account, setAccount] = useState<{ name: string; role: ApproverRole; restricted: boolean } | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
   const [invoices, setInvoices] = useState<InvoiceDetail[]>(() =>
     createInitialSandboxInvoices()
@@ -81,16 +84,17 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
   const loadLiveState = useCallback(async () => {
     const [invRes, dlqRes, poRes] = await Promise.all([
-      fetch("/api/reconflow/invoices", { cache: "no-store" }),
-      fetch("/api/reconflow/dlq", { cache: "no-store" }),
-      fetch("/api/reconflow/purchase-orders", { cache: "no-store" }),
+      fetchBackend("/api/reconflow/invoices", { cache: "no-store" }),
+      fetchBackend("/api/reconflow/dlq", { cache: "no-store" }),
+      fetchBackend("/api/reconflow/purchase-orders", { cache: "no-store" }),
     ]);
 
+    if (!invRes.ok || !poRes.ok) throw new Error("Unable to load the ledger");
     if (invRes.ok) {
       const list = (await invRes.json()) as InvoiceDetail[];
       const detailed = await Promise.all(
         list.slice(0, 20).map(async (row) => {
-          const detailRes = await fetch(`/api/reconflow/invoices/${row.id}`, {
+          const detailRes = await fetchBackend(`/api/reconflow/invoices/${row.id}`, {
             cache: "no-store",
           });
           return detailRes.ok ? ((await detailRes.json()) as InvoiceDetail) : row;
@@ -101,7 +105,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
     }
     if (dlqRes.ok) {
       setDlqEvents((await dlqRes.json()) as DLQEvent[]);
-    }
+    } else setDlqEvents([]);
     if (poRes.ok) {
       setPurchaseOrders((await poRes.json()) as PurchaseOrderSummary[]);
     }
@@ -113,10 +117,11 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       try {
         const res = await fetch("/api/health", { cache: "no-store" });
         if (!res.ok || !active) return;
-        const data = (await res.json()) as { mode?: ConsoleMode; backendReachable?: boolean };
+        const data = (await res.json()) as { mode?: ConsoleMode; backendReachable?: boolean; requiresAuth?: boolean };
         const reachable = Boolean(data.backendReachable);
         setBackendReachable(reachable);
-        if (reachable && !initialDemo) {
+        setRequiresAuth(Boolean(data.requiresAuth));
+        if (reachable && !initialDemo && !data.requiresAuth) {
           setMode("live");
           await loadLiveState();
         }
@@ -132,6 +137,10 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
   const handleModeChange = useCallback(
     async (nextMode: ConsoleMode) => {
+      if (nextMode === "live" && requiresAuth && !account) {
+        pushNotice({ tone: "info", title: "Sign in to Live API", detail: "Use your reviewer access key below." });
+        return;
+      }
       setMode(nextMode);
       if (nextMode === "live") {
         await loadLiveState();
@@ -141,6 +150,10 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
           detail: "Requests now execute against PostgreSQL, StoragePort, and n8n Queue Mode.",
         });
       } else {
+        setReviewerKey("");
+        setAccount(null);
+        setSearchQuery("");
+        setInvestigation(null);
         const seeded = createInitialSandboxInvoices();
         setInvoices(seeded);
         setDlqEvents([]);
@@ -153,8 +166,29 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
         });
       }
     },
-    [loadLiveState, pushNotice]
+    [account, requiresAuth, loadLiveState, pushNotice]
   );
+
+  async function login(form: HTMLFormElement) {
+    setReviewerKey(String(new FormData(form).get("key") ?? ""));
+    form.reset();
+    setBusy(true);
+    try {
+      const response = await fetchBackend("/api/reconflow/me");
+      if (!response.ok) throw new Error("Access denied");
+      const user = await response.json();
+      if (!user.role) throw new Error("Missing role");
+      await loadLiveState();
+      setAccount(user);
+      setMode("live");
+      setNotice(null);
+    } catch {
+      setReviewerKey("");
+      pushNotice({ tone: "error", title: "Unable to sign in", detail: "Check your reviewer key and the API connection." });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const runLiveIngestAndReconcile = useCallback(
     async (
@@ -166,7 +200,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       form.append("file", file);
       form.append("dispatch_workflow", "false");
 
-      const ingestRes = await fetch("/api/reconflow/ingest", {
+      const ingestRes = await fetchBackend("/api/reconflow/ingest", {
         method: "POST",
         headers: { "X-Correlation-ID": correlationId },
         body: form,
@@ -185,7 +219,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       }
 
       const invoiceId = String(ingestBody.invoice_id);
-      const reconRes = await fetch(`/api/reconflow/reconcile/${invoiceId}`, {
+      const reconRes = await fetchBackend(`/api/reconflow/reconcile/${invoiceId}`, {
         method: "POST",
         headers: {
           "X-Correlation-ID": correlationId,
@@ -196,7 +230,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
       const reconBody = (await reconRes.json()) as Record<string, unknown>;
       if (!reconRes.ok) {
-        await fetch("/api/reconflow/dlq", {
+        await fetchBackend("/api/reconflow/dlq", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Correlation-ID": correlationId },
           body: JSON.stringify({
@@ -429,21 +463,21 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
       setBusy(true);
       try {
-        const tokRes = await fetch(`/api/reconflow/invoices/${invoiceId}/sandbox-token`, {
+        const tokRes = await fetchBackend(`/api/reconflow/invoices/${invoiceId}/${account ? "review-token" : "sandbox-token"}`, {
           method: "POST",
         });
         const tokData = (await tokRes.json()) as { token?: string; detail?: string };
         if (!tokRes.ok || !tokData.token) {
           pushNotice({
             tone: "error",
-            title: "Unable to issue demo HMAC token",
+            title: "Unable to start review",
             detail: tokData.detail ?? "Check invoice status",
             correlationId: target.correlation_id,
           });
           return;
         }
 
-        const decRes = await fetch(`/api/reconflow/invoices/${invoiceId}/decision`, {
+        const decRes = await fetchBackend(`/api/reconflow/invoices/${invoiceId}/decision`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -478,7 +512,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
         setBusy(false);
       }
     },
-    [invoices, loadLiveState, mode, pushNotice]
+    [account, invoices, loadLiveState, mode, pushNotice]
   );
 
   const handleReplayDlq = useCallback(
@@ -502,7 +536,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
       setBusy(true);
       try {
-        const res = await fetch(`/api/reconflow/dlq/${eventId}/replay`, {
+        const res = await fetchBackend(`/api/reconflow/dlq/${eventId}/replay`, {
           method: "POST",
         });
         if (res.ok) {
@@ -550,6 +584,8 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       <TopCommandBar
         mode={mode}
         backendReachable={backendReachable}
+        authenticated={Boolean(account)}
+        restricted={Boolean(account?.restricted)}
         onModeChange={handleModeChange}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -561,6 +597,21 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       />
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+        {requiresAuth && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm">
+            {account ? <>
+              <span>Signed in as {account.name} · {account.role}</span>
+              <button type="button" className="text-teal-300" disabled={busy} onClick={() => handleModeChange("sandbox")}>Sign out</button>
+            </> : <>
+              <span>Sign in for live records. The sandbox uses sample data.</span>
+              <form className="flex flex-wrap gap-3" onSubmit={(e) => { e.preventDefault(); void login(e.currentTarget); }}>
+                <input type="password" name="key" autoComplete="off" required placeholder="Reviewer access key" aria-label="Reviewer access key"
+                  className="rounded border border-slate-600 bg-slate-950 px-3 py-2"/>
+                <button type="submit" disabled={busy} className="text-teal-300">Sign in</button>
+              </form>
+            </>}
+          </div>
+        )}
         {notice && (
           <div
             role="status"
@@ -682,6 +733,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
                   ? () => setInvestigation(selectedInvoice)
                   : mode === "sandbox" && selectedInvoice?.invoice_number === "F002-000881"
                     && selectedInvoice.status === "NEEDS_REVIEW" ? () => setInvestigation("demo") : undefined}
+                verifiedRole={account?.role}
                 onDecision={handleDecision}
                 busy={busy}
               />

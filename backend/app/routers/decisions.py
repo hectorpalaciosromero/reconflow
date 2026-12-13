@@ -1,9 +1,9 @@
 import uuid
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.access import Actor, reviewer
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.errors import DomainError, NotFoundError, StateConflictError
@@ -19,9 +19,12 @@ router = APIRouter(prefix="/api/v1/invoices", tags=["HITL Decisions"])
 def submit_decision(
     invoice_id: uuid.UUID,
     request: SignedDecisionRequest,
+    actor: Actor = Depends(reviewer),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> DecisionResponse:
+    if actor.user:
+        request = request.model_copy(update={"approver_id": actor.name, "approver_role": actor.user.role})
     return apply_signed_decision(
         db,
         invoice_id=invoice_id,
@@ -37,7 +40,7 @@ def issue_dev_review_token(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
     """Issues a fresh signed token strictly outside production for interactive console demos."""
-    if settings.app_env == "production":
+    if not settings.local_demo:
         raise DomainError(
             status_code=403,
             error_type="https://reconflow.dev/errors/forbidden-in-production",
@@ -45,6 +48,18 @@ def issue_dev_review_token(
             detail="Interactive token issuance is disabled in production; use signed chat callbacks.",
         )
 
+    return _issue_token(invoice_id, db, settings)
+
+
+@router.post("/{invoice_id}/review-token")
+def review_token(invoice_id: uuid.UUID, actor: Actor = Depends(reviewer),
+                 db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+    if not actor.user:
+        raise HTTPException(403, "An authenticated reviewer is required")
+    return _issue_token(invoice_id, db, settings)
+
+
+def _issue_token(invoice_id: uuid.UUID, db: Session, settings: Settings) -> dict[str, str]:
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise NotFoundError("Invoice", str(invoice_id))

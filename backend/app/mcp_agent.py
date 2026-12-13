@@ -108,7 +108,8 @@ async def main(options: argparse.Namespace, key: str) -> None:
     args = ["-B", "-m", "app.mcp_server"]
     if options.invoice_id:
         args += ["--invoice-id", str(options.invoice_id), "--port", str(options.port)]
-    params = StdioServerParameters(command=sys.executable, args=args,
+    env = {"RECONFLOW_REVIEWER_KEY": os.getenv("RECONFLOW_REVIEWER_KEY", "")} if options.invoice_id else {}
+    params = StdioServerParameters(command=sys.executable, args=args, env=env,
                                    cwd=str(Path(__file__).resolve().parents[1]))
     model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     async with asyncio.timeout(75), httpx.AsyncClient(timeout=18, trust_env=False) as http:

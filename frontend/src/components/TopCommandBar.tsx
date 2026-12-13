@@ -16,6 +16,8 @@ import type { ConsoleMode, ScenarioId } from "@/lib/types";
 interface TopCommandBarProps {
   mode: ConsoleMode;
   backendReachable: boolean;
+  authenticated: boolean;
+  restricted: boolean;
   onModeChange: (nextMode: ConsoleMode) => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -29,6 +31,8 @@ interface TopCommandBarProps {
 export function TopCommandBar({
   mode,
   backendReachable,
+  authenticated,
+  restricted,
   onModeChange,
   searchQuery,
   onSearchChange,
@@ -100,7 +104,7 @@ export function TopCommandBar({
               </button>
               <button
                 type="button"
-                disabled={!backendReachable}
+                disabled={!backendReachable || busy}
                 title={
                   backendReachable
                     ? "Connect to local Docker FastAPI backend"
@@ -130,6 +134,7 @@ export function TopCommandBar({
 
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
+            {!(authenticated && mode === "live") && <>
             <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#6E7C8F]">
               Simulate:
             </span>
@@ -170,6 +175,7 @@ export function TopCommandBar({
               4. Math Error / DLQ
             </button>
 
+            </>}
             <input
               ref={fileInputRef}
               type="file"
@@ -185,7 +191,7 @@ export function TopCommandBar({
             />
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || restricted}
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-1.5 text-xs font-medium text-blue-200 transition hover:bg-[#3B82F6]/25 disabled:opacity-50"
             >

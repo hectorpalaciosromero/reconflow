@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -35,6 +35,8 @@ async def run_reconciliation(
     extractor: DocumentExtractorPort = Depends(get_extractor),
     settings: Settings = Depends(get_settings),
 ) -> ReconcileResult:
+    if structured_override is not None and not settings.local_demo:
+        raise HTTPException(403, "Structured demo inputs are disabled for authenticated deployments")
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise NotFoundError("Invoice", str(invoice_id))

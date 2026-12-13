@@ -1,6 +1,7 @@
 """Local stdio connector. The operator chooses one immutable scope at startup."""
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -30,7 +31,9 @@ def build_server(invoice_id: UUID | None, port: int) -> FastMCP:
         url = f"http://127.0.0.1:{port}/api/v1/invoices/{invoice_id}/case"
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
-                result = await client.get(url)
+                token = os.getenv("RECONFLOW_REVIEWER_KEY", "").strip()
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                result = await client.get(url, headers=headers)
                 result.raise_for_status()
                 case = result.json()
                 if case["id"] != str(invoice_id):

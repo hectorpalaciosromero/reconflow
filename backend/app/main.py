@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.access import Actor, invoice_access, operator, processing, reviewer
 from app.config import get_settings
 from app.errors import register_exception_handlers
 from app.logging_config import CorrelationIdMiddleware, configure_logging
@@ -38,12 +39,17 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(health.router)
-    app.include_router(orders.router)
-    app.include_router(copilot.router)
-    app.include_router(ingest.router)
-    app.include_router(reconcile.router)
-    app.include_router(decisions.router)
-    app.include_router(dlq.router)
+    app.include_router(orders.router, dependencies=[Depends(reviewer)])
+    app.include_router(copilot.router, dependencies=[Depends(invoice_access)])
+    app.include_router(ingest.router, dependencies=[Depends(operator)])
+    app.include_router(reconcile.router, dependencies=[Depends(processing)])
+    app.include_router(decisions.router, dependencies=[Depends(invoice_access)])
+    app.include_router(dlq.router, dependencies=[Depends(processing)])
+
+    @app.get("/api/v1/me")
+    def session(actor: Actor = Depends(reviewer)):
+        return {"name": actor.name, "role": actor.user.role if actor.user else None,
+                "restricted": actor.restricted}
 
     return app
 

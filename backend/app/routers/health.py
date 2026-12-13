@@ -20,6 +20,7 @@ def health_check(
         "status": "ok",
         "service": settings.app_name,
         "environment": settings.app_env,
+        "access": "demo" if settings.local_demo else "authenticated",
         "storage_backend": settings.storage_backend,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

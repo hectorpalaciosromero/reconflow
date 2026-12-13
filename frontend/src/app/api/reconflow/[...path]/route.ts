@@ -26,6 +26,8 @@ async function forward(request: NextRequest, context: RouteParams): Promise<Next
   }
 
   const headers = new Headers();
+  const authorization = request.headers.get("authorization");
+  if (authorization?.startsWith("Bearer ")) headers.set("Authorization", authorization);
   const correlationId = request.headers.get("x-correlation-id");
   if (correlationId) {
     headers.set("X-Correlation-ID", correlationId);
@@ -36,6 +38,7 @@ async function forward(request: NextRequest, context: RouteParams): Promise<Next
   }
 
   const init: RequestInit = {
+    redirect: "error",
     method: request.method,
     headers,
     cache: "no-store",

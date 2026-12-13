@@ -6,6 +6,7 @@ import {
   LoaderCircle, MessageSquare, PackageCheck, Sparkles, TriangleAlert, X,
 } from "lucide-react";
 import demo from "@/lib/copilot-demo.json";
+import { fetchBackend } from "@/lib/backend";
 import type { InvoiceDetail } from "@/lib/types";
 
 type Report = typeof demo.reports[number];
@@ -18,7 +19,7 @@ const stages = [
 ];
 
 async function requestReport(id: string, notes: ReviewNote[], useAI: boolean, signal: AbortSignal) {
-  const response = await fetch("/api/reconflow/invoices/" + encodeURIComponent(id) + "/investigate", {
+  const response = await fetchBackend("/api/reconflow/invoices/" + encodeURIComponent(id) + "/investigate", {
     method: "POST", signal, cache: "no-store", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ notes, use_ai: useAI }),
   });

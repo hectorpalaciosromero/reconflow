@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 import sys
 from uuid import UUID
@@ -14,7 +15,8 @@ async def check(invoice_id: UUID | None, port: int) -> None:
     args = ["-B", "-m", "app.mcp_server"]
     if invoice_id:
         args += ["--invoice-id", str(invoice_id), "--port", str(port)]
-    params = StdioServerParameters(command=sys.executable, args=args,
+    env = {"RECONFLOW_REVIEWER_KEY": os.getenv("RECONFLOW_REVIEWER_KEY", "")} if invoice_id else {}
+    params = StdioServerParameters(command=sys.executable, args=args, env=env,
                                    cwd=str(Path(__file__).resolve().parents[1]))
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()

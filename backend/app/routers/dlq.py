@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.access import operator
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.errors import NotFoundError
@@ -16,7 +17,7 @@ from app.services.reconciliation import record_audit
 router = APIRouter(prefix="/api/v1/dlq", tags=["Dead Letter Queue"])
 
 
-@router.get("", response_model=list[DLQEventOut])
+@router.get("", response_model=list[DLQEventOut], dependencies=[Depends(operator)])
 def list_dlq_events(db: Session = Depends(get_db)) -> list[DeadLetterEvent]:
     return list(db.scalars(select(DeadLetterEvent).order_by(DeadLetterEvent.created_at.desc())))
 
@@ -54,7 +55,7 @@ def record_dlq_event(
     return event
 
 
-@router.post("/{event_id}/replay", response_model=DLQEventOut)
+@router.post("/{event_id}/replay", response_model=DLQEventOut, dependencies=[Depends(operator)])
 async def replay_dlq_event(
     event_id: uuid.UUID,
     db: Session = Depends(get_db),

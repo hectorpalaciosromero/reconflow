@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.access import Actor, invoice_access, reviewer
 from app.database import get_db
 from app.errors import NotFoundError
 from app.models import GoodsReceipt, Invoice, PurchaseOrder
@@ -14,10 +15,12 @@ router = APIRouter(prefix="/api/v1", tags=["Orders & Invoices"])
 
 
 @router.get("/purchase-orders", response_model=list[PurchaseOrderOut])
-def list_purchase_orders(db: Session = Depends(get_db)) -> list[PurchaseOrderOut]:
+def list_purchase_orders(db: Session = Depends(get_db),
+                         actor: Actor = Depends(reviewer)) -> list[PurchaseOrderOut]:
     orders = list(
         db.scalars(
             select(PurchaseOrder)
+            .where(PurchaseOrder.po_number.in_(actor.user.orders) if actor.restricted else True)
             .options(selectinload(PurchaseOrder.receipts))
             .order_by(PurchaseOrder.po_number)
         )
@@ -53,9 +56,12 @@ def list_purchase_orders(db: Session = Depends(get_db)) -> list[PurchaseOrderOut
 def list_invoices(
     status: str | None = Query(default=None),
     correlation_id: str | None = Query(default=None),
+    actor: Actor = Depends(reviewer),
     db: Session = Depends(get_db),
 ) -> list[Invoice]:
     stmt = select(Invoice).order_by(Invoice.created_at.desc())
+    if actor.restricted:
+        stmt = stmt.where(Invoice.po_number.in_(actor.user.orders))
     if status:
         stmt = stmt.where(Invoice.status == status)
     if correlation_id:
@@ -63,7 +69,7 @@ def list_invoices(
     return list(db.scalars(stmt))
 
 
-@router.get("/invoices/{invoice_id}", response_model=InvoiceDetailOut)
+@router.get("/invoices/{invoice_id}", response_model=InvoiceDetailOut, dependencies=[Depends(invoice_access)])
 def get_invoice_detail(
     invoice_id: uuid.UUID,
     db: Session = Depends(get_db),

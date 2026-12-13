@@ -15,6 +15,7 @@ import type { ApproverRole, InvoiceDetail } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
 interface TraceabilityInspectorProps {
+  verifiedRole?: ApproverRole;
   invoice: InvoiceDetail | null;
   onInvestigate?: () => void;
   onDecision: (
@@ -27,6 +28,7 @@ interface TraceabilityInspectorProps {
 }
 
 export function TraceabilityInspector({
+  verifiedRole,
   invoice,
   onInvestigate,
   onDecision,
@@ -147,7 +149,7 @@ export function TraceabilityInspector({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
               <Send className="h-3.5 w-3.5 text-amber-300" />
-              Signed HITL Callback (Telegram Simulation)
+              {verifiedRole ? "Signed review" : "Signed HITL Callback (Telegram Simulation)"}
             </div>
             <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
               <Lock className="h-2.5 w-2.5" />
@@ -156,15 +158,16 @@ export function TraceabilityInspector({
           </div>
 
           <p className="mt-1.5 text-[11px] leading-relaxed text-[#D8CFC0]">
-            Workflow paused via DB state (<code className="font-mono text-amber-200">NEEDS_REVIEW</code>
-            ). Test RBAC enforcement by switching role ceiling before clicking Approve:
+            {verifiedRole ? "The server checks your assigned role and current receipt balance."
+              : "Choose a simulated role to test a signed decision."}
           </p>
 
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-[11px] text-[#B8C2CF]">
               Approver Role
               <select
-                value={selectedRole}
+                disabled={Boolean(verifiedRole)}
+                value={verifiedRole ?? selectedRole}
                 onChange={(e) => setSelectedRole(e.target.value as ApproverRole)}
                 className="h-8 rounded border border-[#2B3340] bg-[#0B0E14] px-2 font-mono text-[11px] text-white focus:border-[#3B82F6] focus:outline-none"
               >
@@ -189,7 +192,7 @@ export function TraceabilityInspector({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onDecision(invoice.id, "APPROVE", selectedRole, comment)}
+              onClick={() => onDecision(invoice.id, "APPROVE", verifiedRole ?? selectedRole, comment)}
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -198,7 +201,7 @@ export function TraceabilityInspector({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onDecision(invoice.id, "REJECT", selectedRole, comment)}
+              onClick={() => onDecision(invoice.id, "REJECT", verifiedRole ?? selectedRole, comment)}
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" />
