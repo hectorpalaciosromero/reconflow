@@ -5,7 +5,8 @@
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
-    "saveExecutionProgress": false
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none"
   },
   "nodes": [
     {
@@ -85,7 +86,7 @@
       "typeVersion": 2,
       "position": [920, 180],
       "parameters": {
-        "jsCode": "const res = $input.first().json;\nconst issues = (res.discrepancies || []).join(', ') || 'Above auto-approve limit';\nconst tgEnabled = Boolean($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID);\nreturn [{ json: {\n  invoice_id: res.invoice_id,\n  correlation_id: res.correlation_id,\n  required_role: res.required_role,\n  variance_amount: res.variance_amount,\n  computed_total: res.computed_total,\n  telegram_enabled: tgEnabled,\n  telegram_body: {\n    chat_id: $env.TELEGRAM_CHAT_ID || '',\n    text: `ReconFlow Exception Alert\\nInvoice: ${res.invoice_id}\\nCorrelation: ${res.correlation_id}\\nTotal: ${res.computed_total} (Variance: ${res.variance_amount})\\nRequired Role: ${res.required_role}\\nIssues: ${issues}`,\n    reply_markup: {\n      inline_keyboard: [[ \n        { text: 'Approve Exception', callback_data: JSON.stringify({ action: 'APPROVE', invoice_id: res.invoice_id, token: res.approval_callback_token }) },\n        { text: 'Reject Invoice', callback_data: JSON.stringify({ action: 'REJECT', invoice_id: res.invoice_id, token: res.approval_callback_token }) }\n      ]]\n    }\n  }\n} }];"
+        "jsCode": "const res = $input.first().json;\nconst issues = (res.discrepancies || []).join(', ') || 'Above auto-approve limit';\nconst tgEnabled = Boolean(res.telegram_actions && $env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID);\nreturn [{ json: {\n  invoice_id: res.invoice_id,\n  correlation_id: res.correlation_id,\n  required_role: res.required_role,\n  variance_amount: res.variance_amount,\n  computed_total: res.computed_total,\n  telegram_enabled: tgEnabled,\n  telegram_body: {\n    chat_id: $env.TELEGRAM_CHAT_ID || '',\n    text: `ReconFlow Exception Alert\\nInvoice: ${res.invoice_id}\\nCorrelation: ${res.correlation_id}\\nTotal: ${res.computed_total} (Variance: ${res.variance_amount})\\nRequired Role: ${res.required_role}\\nIssues: ${issues}`,\n    reply_markup: {\n      inline_keyboard: [[ \n        { text: 'Approve Exception', callback_data: res.telegram_actions?.approve },\n        { text: 'Reject Invoice', callback_data: res.telegram_actions?.reject }\n      ]]\n    }\n  }\n} }];"
       }
     },
     {

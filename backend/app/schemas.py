@@ -57,6 +57,7 @@ class ReconcileResult(BaseModel):
     discrepancies: list[str]
     line_breakdown: list[LineMatchDetail]
     approval_callback_token: str | None = None
+    telegram_actions: dict[str, str] | None = None
     required_role: str | None = None
     correlation_id: str
 

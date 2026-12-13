@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -75,11 +76,15 @@ class Settings(BaseSettings):
             raise RuntimeError("Reviewer credentials and Telegram IDs must be unique")
         if any(not 2 <= len(name) <= 100 for name in self.reviewers):
             raise RuntimeError("Reviewer names must contain 2 to 100 characters")
+        if self.telegram_webhook_secret:
+            if (not self.telegram_chat_id or len(self.telegram_webhook_secret) < 32
+                    or self.hmac_secret.startswith("changeme") or not telegram):
+                raise RuntimeError("Configure Telegram chat, reviewer IDs and dedicated signing secrets")
+        if self.reviewers and self.n8n_webhook_base_url and len(self.workflow_api_key) < 32:
+            raise RuntimeError("Configure a dedicated WORKFLOW_API_KEY for n8n")
         if self.app_env == "production":
             if not self.reviewers:
                 raise RuntimeError("Configure REVIEWERS before starting production")
-            if self.n8n_webhook_base_url and len(self.workflow_api_key) < 32:
-                raise RuntimeError("Configure a dedicated WORKFLOW_API_KEY for n8n")
             if len(self.hmac_secret) < 32 or self.hmac_secret.startswith("changeme"):
                 raise RuntimeError("Configure a random HMAC_SECRET before starting production")
 

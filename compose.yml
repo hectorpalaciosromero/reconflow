@@ -13,7 +13,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reconflow} -d ${POSTGRES_DB:-reconflow}"]
       interval: 5s
@@ -30,7 +30,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -65,6 +65,10 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       RECONCILIATION_TOLERANCE_PCT: ${RECONCILIATION_TOLERANCE_PCT:-1.00}
       AUTO_APPROVE_MAX_AMOUNT: ${AUTO_APPROVE_MAX_AMOUNT:-5000.00}
+      WORKFLOW_API_KEY: ${WORKFLOW_API_KEY:-}
+      REVIEWERS: ${REVIEWERS:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       COPILOT_GEMINI_ENABLED: ${COPILOT_GEMINI_ENABLED:-false}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
@@ -72,7 +76,7 @@ services:
     volumes:
       - storage_data:/var/lib/reconflow/storage
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -112,12 +116,13 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
+      WORKFLOW_API_KEY: ${WORKFLOW_API_KEY:-}
       RECONFLOW_BACKEND_URL: http://backend:8000
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       SUPPLIER_NOTIFY_WEBHOOK_URL: ${SUPPLIER_NOTIFY_WEBHOOK_URL:-}
     ports:
-      - "${N8N_PORT:-5678}:5678"
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflows:/opt/reconflow/workflows:ro
@@ -158,6 +163,7 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       QUEUE_HEALTH_CHECK_ACTIVE: "true"
       QUEUE_HEALTH_CHECK_PORT: 5678
+      WORKFLOW_API_KEY: ${WORKFLOW_API_KEY:-}
       RECONFLOW_BACKEND_URL: http://backend:8000
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -188,7 +194,7 @@ services:
       INTERNAL_N8N_URL: http://n8n-main:5678
       NEXT_PUBLIC_APP_MODE: ${NEXT_PUBLIC_APP_MODE:-auto}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       backend:
         condition: service_healthy
@@ -212,8 +218,8 @@ services:
     volumes:
       - minio_data:/data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s

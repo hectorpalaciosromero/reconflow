@@ -32,6 +32,7 @@ from app.services.allocations import allocated, check_identity, lock_invoice, lo
 from app.services.incidents import close_incident
 from app.services.hmac_tokens import (
     assert_role_authorized,
+    callback_button,
     create_signed_token,
     verify_signed_token,
 )
@@ -224,6 +225,7 @@ def reconcile_invoice(
     }
 
     approval_token_str: str | None = None
+    telegram_actions = None
     required_role: str | None = None
 
     if not discrepancies:
@@ -250,6 +252,13 @@ def reconcile_invoice(
             ttl_seconds=settings.hmac_ttl_seconds,
         )
         required_role = claims.required_role
+        if (settings.telegram_chat_id and len(settings.telegram_webhook_secret) >= 32
+                and not settings.hmac_secret.startswith("changeme")
+                and any(u.telegram_id for u in settings.reviewers.values())):
+            telegram_actions = {
+                "approve": callback_button("A", claims.nonce, settings.hmac_secret),
+                "reject": callback_button("R", claims.nonce, settings.hmac_secret),
+            }
         db.add(
             ApprovalToken(
                 invoice_id=invoice.id,
@@ -287,7 +296,8 @@ def reconcile_invoice(
         variance_amount=variance_amount,
         discrepancies=discrepancies,
         line_breakdown=line_breakdown,
-        approval_callback_token=approval_token_str,
+        approval_callback_token=approval_token_str if settings.local_demo else None,
+        telegram_actions=telegram_actions,
         required_role=required_role,
         correlation_id=invoice.correlation_id,
     )

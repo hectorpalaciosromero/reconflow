@@ -65,6 +65,10 @@ def create_signed_token(
         max_amount=max_amount,
         exp=int(expires_at.timestamp()),
     )
+    return sign_claims(claims, secret), claims, expires_at
+
+
+def sign_claims(claims: SignedApprovalClaims, secret: str) -> str:
     payload_dict = {
         "invoice_id": claims.invoice_id,
         "nonce": claims.nonce,
@@ -75,7 +79,14 @@ def create_signed_token(
     payload_b64 = _b64url_encode(json.dumps(payload_dict, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     signature = hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
     sig_b64 = _b64url_encode(signature)
-    return f"{payload_b64}.{sig_b64}", claims, expires_at
+    return f"{payload_b64}.{sig_b64}"
+
+
+def callback_button(action: str, nonce: str, secret: str) -> str:
+    """57 ASCII bytes. The invoice, role, expiry and usage stay in the approval ledger."""
+    prefix = f"{action}.{nonce}"
+    mac = hmac.digest(secret.encode(), ("telegram-v1:" + prefix).encode(), "sha256")[:16]
+    return f"{prefix}.{_b64url_encode(mac)}"
 
 
 def verify_signed_token(token: str, secret: str) -> SignedApprovalClaims:

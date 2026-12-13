@@ -5,7 +5,9 @@
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
-    "saveExecutionProgress": true
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
   },
   "nodes": [
     {
@@ -18,18 +20,8 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "reconflow-hitl-callback",
-        "responseMode": "lastNode",
+        "responseMode": "responseNode",
         "options": {}
-      }
-    },
-    {
-      "id": "code-parse-callback",
-      "name": "Parse Approver Identity",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [440, 300],
-      "parameters": {
-        "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst payload = typeof raw.callback_data === 'string' ? JSON.parse(raw.callback_data) : raw;\nreturn [{ json: {\n  invoice_id: payload.invoice_id,\n  decision: payload.action || payload.decision,\n  token: payload.token,\n  approver_id: String(raw.approver_id || raw.from_id || 'tg:operator'),\n  approver_role: String(raw.approver_role || 'FINANCE_MANAGER'),\n  comment: String(raw.comment || 'Decision submitted via HITL callback'),\n  correlation_id: String(raw.correlation_id || `rf-hitl-${Date.now()}`)\n} }];"
       }
     },
     {
@@ -37,26 +29,27 @@
       "name": "FastAPI Atomic Decision",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [680, 300],
+      "position": [480, 300],
       "parameters": {
         "method": "POST",
-        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/invoices/' + $json.invoice_id + '/decision' }}",
+        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/telegram/callback' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "X-Correlation-ID",
-              "value": "={{ $json.correlation_id }}"
+              "name": "X-Telegram-Bot-Api-Secret-Token",
+              "value": "={{ $json.headers['x-telegram-bot-api-secret-token'] || '' }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ token: $json.token, decision: $json.decision, approver_id: $json.approver_id, approver_role: $json.approver_role, comment: $json.comment }) }}",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
         "options": {
           "timeout": 10000
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "if-rejected",
@@ -206,21 +199,38 @@
       "parameters": {
         "jsCode": "const item = $input.first().json;\nreturn [{ json: { status: item.status, invoice_id: item.invoice_id, actor: item.actor, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
       }
+    },
+    {
+      "id": "wh-answer",
+      "name": "Answer Telegram callback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [710, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({method: \"answerCallbackQuery\", callback_query_id: $('Webhook Decision Callback').first().json.body.callback_query.id, text: $json.status === \"REJECTED\" ? \"Invoice rejected.\" : \"Invoice approved.\"}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-denied",
+      "name": "Decline invalid callback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [710, 680],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({method:\"answerCallbackQuery\", callback_query_id: $('Webhook Decision Callback').first().json.body.callback_query?.id || \"\", text:\"No decision recorded. Check access, receipt balance or expiry.\", show_alert:true}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
     }
   ],
   "connections": {
     "Webhook Decision Callback": {
-      "main": [
-        [
-          {
-            "node": "Parse Approver Identity",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Parse Approver Identity": {
       "main": [
         [
           {
@@ -235,7 +245,14 @@
       "main": [
         [
           {
-            "node": "Was Rejected?",
+            "node": "Answer Telegram callback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decline invalid callback",
             "type": "main",
             "index": 0
           }
@@ -312,6 +329,17 @@
         [
           {
             "node": "Complete Decision Flow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Telegram callback": {
+      "main": [
+        [
+          {
+            "node": "Was Rejected?",
             "type": "main",
             "index": 0
           }

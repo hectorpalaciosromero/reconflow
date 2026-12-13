@@ -8,7 +8,7 @@ from app.access import Actor, invoice_access, operator, processing, reviewer
 from app.config import get_settings
 from app.errors import register_exception_handlers
 from app.logging_config import CorrelationIdMiddleware, configure_logging
-from app.routers import copilot, decisions, dlq, health, ingest, orders, reconcile
+from app.routers import copilot, decisions, dlq, health, ingest, orders, reconcile, telegram
 
 
 def create_app() -> FastAPI:
@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(health.router)
+    app.include_router(telegram.router)
     app.include_router(orders.router, dependencies=[Depends(reviewer)])
     app.include_router(copilot.router, dependencies=[Depends(invoice_access)])
     app.include_router(ingest.router, dependencies=[Depends(operator)])
