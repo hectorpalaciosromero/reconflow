@@ -29,6 +29,7 @@ from app.schemas import (
     SignedDecisionRequest,
 )
 from app.services.allocations import allocated, check_identity, lock_invoice, lock_order
+from app.services.incidents import close_incident
 from app.services.hmac_tokens import (
     assert_role_authorized,
     create_signed_token,
@@ -273,6 +274,7 @@ def reconcile_invoice(
             correlation_id=invoice.correlation_id,
         )
 
+    close_incident(db, invoice)
     db.commit()
     db.refresh(invoice)
 

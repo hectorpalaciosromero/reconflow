@@ -5,7 +5,7 @@
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
-    "saveExecutionProgress": true
+    "saveExecutionProgress": false
   },
   "nodes": [
     {
@@ -47,6 +47,10 @@
             {
               "name": "X-Correlation-ID",
               "value": "={{ $json.correlation_id }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ $('Webhook Invoice Ingest').first().json.headers.authorization || '' }}"
             }
           ]
         },
@@ -54,7 +58,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ invoice_id: $json.invoice_id, storage_uri: $json.storage_uri, file_hash: $json.file_hash, correlation_id: $json.correlation_id }) }}",
         "options": {
-          "timeout": 15000
+          "timeout": 65000
         }
       }
     },

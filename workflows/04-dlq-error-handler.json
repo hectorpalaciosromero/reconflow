@@ -21,7 +21,7 @@
       "typeVersion": 2,
       "position": [440, 300],
       "parameters": {
-        "jsCode": "const err = $input.first().json;\nconst exec = err.execution || {};\nconst wf = err.workflow || {};\nreturn [{ json: {\n  invoice_id: null,\n  correlation_id: exec.id ? `rf-dlq-${exec.id}` : `rf-dlq-${Date.now()}`,\n  workflow_name: wf.name || 'unknown-workflow',\n  failed_node: exec.lastNodeExecuted || 'unknown-node',\n  error_message: (exec.error && exec.error.message) ? exec.error.message : 'Unhandled workflow execution error',\n  raw_payload: { execution_id: exec.id || null, mode: exec.mode || null, url: exec.url || null }\n} }];"
+        "jsCode": "const err = $input.first().json;\nconst exec = err.execution || {};\nconst wf = err.workflow || {};\nreturn [{ json: {\n  invoice_id: null,\n  correlation_id: exec.id ? `rf-dlq-${exec.id}` : `rf-dlq-${Date.now()}`,\n  workflow_name: wf.name || 'unknown-workflow',\n  failed_node: exec.lastNodeExecuted || 'unknown-node',\n  error_message: 'Unhandled workflow error. Inspect the execution in n8n.',\n  raw_payload: { execution_id: exec.id || null, mode: exec.mode || null, url: exec.url || null }\n} }];"
       }
     },
     {
@@ -39,6 +39,10 @@
             {
               "name": "X-Correlation-ID",
               "value": "={{ $json.correlation_id }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ $env.WORKFLOW_API_KEY ? 'Bearer ' + $env.WORKFLOW_API_KEY : '' }}"
             }
           ]
         },

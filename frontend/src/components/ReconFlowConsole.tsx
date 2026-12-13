@@ -194,11 +194,12 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
     async (
       file: File,
       correlationId: string,
-      structuredOverride?: Record<string, unknown>
+      structuredOverride?: Record<string, unknown>,
+      useQueue = false
     ) => {
       const form = new FormData();
       form.append("file", file);
-      form.append("dispatch_workflow", "false");
+      form.append("dispatch_workflow", String(useQueue));
 
       const ingestRes = await fetchBackend("/api/reconflow/ingest", {
         method: "POST",
@@ -219,6 +220,19 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       }
 
       const invoiceId = String(ingestBody.invoice_id);
+      if (useQueue && ingestBody.workflow_configured) {
+        const state = String(ingestBody.status);
+        pushNotice({
+          tone: state === "AUTO_APPROVED" ? "success" : state === "FAILED" ? "error" : "warning",
+          title: `Invoice · ${state}`,
+          detail: state === "INGESTED" || state === "FAILED"
+            ? "Check the processing queue and the invoice history." : "Processed by the local workflow.",
+          correlationId,
+        });
+        await loadLiveState();
+        setSelectedId(invoiceId);
+        return;
+      }
       const reconRes = await fetchBackend(`/api/reconflow/reconcile/${invoiceId}`, {
         method: "POST",
         headers: {
@@ -230,22 +244,10 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
 
       const reconBody = (await reconRes.json()) as Record<string, unknown>;
       if (!reconRes.ok) {
-        await fetchBackend("/api/reconflow/dlq", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Correlation-ID": correlationId },
-          body: JSON.stringify({
-            invoice_id: invoiceId,
-            correlation_id: correlationId,
-            workflow_name: "02-three-way-match-notify",
-            failed_node: "FastAPI 3-Way Reconcile",
-            error_message: String(reconBody.detail ?? "Reconciliation failed"),
-            raw_payload: { invoice_id: invoiceId, filename: file.name },
-          }),
-        });
         pushNotice({
           tone: "error",
           title: `${reconRes.status} ${String(reconBody.title ?? "Validation Rejected")}`,
-          detail: `${String(reconBody.detail ?? "Failed")} (persisted to DLQ)`,
+          detail: `${String(reconBody.detail ?? "Failed")}`,
           correlationId,
         });
       } else {
@@ -290,7 +292,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
             `F001-${Math.floor(1000 + Math.random() * 8999)}`
           );
           const file = new File([xmlUnique], "clean_invoice.xml", { type: "application/xml" });
-          await runLiveIngestAndReconcile(file, corrId);
+          await runLiveIngestAndReconcile(file, corrId, undefined, true);
         } else if (scenario === "duplicate-hash") {
           const dupFile = new File([SAMPLE_CLEAN_XML], "duplicate_clean.xml", {
             type: "application/xml",
@@ -539,14 +541,13 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
         const res = await fetchBackend(`/api/reconflow/dlq/${eventId}/replay`, {
           method: "POST",
         });
-        if (res.ok) {
-          pushNotice({
-            tone: "success",
-            title: "DLQ Replay Dispatched",
-            detail: "Backend incremented replay_count and logged audit entry.",
-          });
-          await loadLiveState();
-        }
+        const data = await res.json();
+        pushNotice({
+          tone: !res.ok ? "error" : data.resolved_at ? "success" : "warning",
+          title: data.resolved_at ? "Invoice processed" : "Incident is still open",
+          detail: data.detail ?? (data.resolved_at ? "Confirmed against the invoice record." : "Review the workflow status before retrying."),
+        });
+        await loadLiveState();
       } finally {
         setBusy(false);
       }

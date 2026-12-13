@@ -1,7 +1,20 @@
 $ErrorActionPreference = "Stop"
 
 docker compose exec -T n8n-main n8n import:workflow --separate --input=/opt/reconflow/workflows
-docker compose exec -T n8n-main n8n publish:workflow --id=01-invoice-ingestion
-docker compose exec -T n8n-main n8n publish:workflow --id=02-three-way-match-notify
-docker compose exec -T n8n-main n8n publish:workflow --id=03-hitl-decision-callback
-Write-Host "Imported and published ReconFlow workflows in n8n-main (http://localhost:5678)."
+if ($LASTEXITCODE -ne 0) { throw "Unable to import workflows" }
+foreach ($workflow in @("04-dlq-error-handler", "02-three-way-match-notify", "03-hitl-decision-callback", "01-invoice-ingestion")) {
+    docker compose exec -T n8n-main n8n publish:workflow --id=$workflow
+    if ($LASTEXITCODE -ne 0) { throw "Unable to activate $workflow" }
+}
+$dbUser = docker compose exec -T postgres printenv POSTGRES_USER
+$dbName = docker compose exec -T postgres printenv POSTGRES_DB
+$query = 'SELECT count(DISTINCT "webhookPath") FROM n8n.webhook_entity WHERE "webhookPath" IN (''reconflow-ingest'',''reconflow-match'',''reconflow-hitl-callback'')'
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    $registered = docker compose exec -T postgres psql -U $dbUser -d $dbName -Atc $query
+    if ($LASTEXITCODE -eq 0 -and $registered -eq '3') {
+        Write-Host "Four workflows activated. All three webhooks are registered."
+        return
+    }
+    Start-Sleep -Seconds 2
+}
+throw "Timed out waiting for n8n webhooks. Check the n8n-main logs."

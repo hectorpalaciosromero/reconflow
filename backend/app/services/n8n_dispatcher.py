@@ -21,11 +21,14 @@ async def dispatch_to_n8n(
     path = settings.n8n_ingest_webhook_path.strip().lstrip("/")
     url = f"{base}/{path}"
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        headers = {"X-Correlation-ID": correlation_id}
+        if settings.workflow_api_key:
+            headers["Authorization"] = "Bearer " + settings.workflow_api_key
+        async with httpx.AsyncClient(timeout=80.0, trust_env=False) as client:
             response = await client.post(
                 url,
                 json=payload,
-                headers={"X-Correlation-ID": correlation_id},
+                headers=headers,
             )
             return 200 <= response.status_code < 300
     except httpx.HTTPError as exc:

@@ -5,7 +5,7 @@
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
-    "saveExecutionProgress": true
+    "saveExecutionProgress": false
   },
   "nodes": [
     {
@@ -30,20 +30,25 @@
       "position": [440, 300],
       "parameters": {
         "method": "POST",
-        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/reconcile/' + ($json.body?.invoice_id || $json.invoice_id) }}",
+        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/reconcile/' + encodeURIComponent($json.body.invoice_id) }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "X-Correlation-ID",
               "value": "={{ $json.body?.correlation_id || $json.correlation_id }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ $json.headers.authorization || '' }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 45000
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "if-needs-review",
@@ -194,6 +199,32 @@
       "parameters": {
         "jsCode": "const item = $input.first().json;\nreturn [{ json: { status: item.status, invoice_id: item.invoice_id, correlation_id: item.correlation_id, telegram_dispatched: false } }];"
       }
+    },
+    {
+      "id": "http-track-failure",
+      "name": "Track invoice failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 730],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.RECONFLOW_BACKEND_URL || 'http://backend:8000') + '/api/v1/dlq' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $('Webhook Match Dispatch').first().json.headers.authorization || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ invoice_id: $('Webhook Match Dispatch').first().json.body.invoice_id, correlation_id: $('Webhook Match Dispatch').first().json.body.correlation_id, workflow_name: '02-three-way-match-notify', failed_node: 'FastAPI 3-Way Reconcile', error_message: 'Reconciliation did not complete', raw_payload: { execution_id: $execution.id } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
     }
   ],
   "connections": {
@@ -213,6 +244,13 @@
         [
           {
             "node": "Requires HITL Review?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Track invoice failure",
             "type": "main",
             "index": 0
           }

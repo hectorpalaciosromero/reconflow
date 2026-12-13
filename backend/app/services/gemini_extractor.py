@@ -5,7 +5,7 @@ from typing import Protocol
 import httpx
 
 from app.config import Settings
-from app.errors import ExtractionError
+from app.errors import ExtractionError, ExtractionUnavailable
 from app.gemini import response_text
 from app.schemas import ExtractedInvoicePayload
 
@@ -96,8 +96,10 @@ class GeminiExtractor:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(url, headers={"x-goog-api-key": self.api_key}, json=request_body)
         except httpx.HTTPError as exc:
-            raise ExtractionError("Gemini extraction service is unavailable") from exc
+            raise ExtractionUnavailable() from exc
 
+        if response.status_code in {408, 429} or response.status_code >= 500:
+            raise ExtractionUnavailable()
         if response.status_code >= 400:
             raise ExtractionError(f"Gemini extraction returned HTTP {response.status_code}")
 

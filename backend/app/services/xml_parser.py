@@ -1,4 +1,5 @@
 from decimal import Decimal, InvalidOperation
+from pydantic import ValidationError
 import xml.etree.ElementTree as std_et
 
 import defusedxml.ElementTree as SafeET
@@ -31,6 +32,13 @@ def _parse_decimal(raw: str, field_name: str) -> Decimal:
 
 
 def parse_ubl_invoice(xml_bytes: bytes) -> ExtractedInvoicePayload:
+    try:
+        return _parse_ubl_invoice(xml_bytes)
+    except ValidationError as exc:
+        raise ExtractionError("The XML invoice contains invalid fields or quantities.") from exc
+
+
+def _parse_ubl_invoice(xml_bytes: bytes) -> ExtractedInvoicePayload:
     """Parse a UBL 2.1 XML invoice deterministically with zero LLM cost."""
     try:
         root = SafeET.fromstring(xml_bytes)

@@ -126,7 +126,7 @@ def test_hitl_hmac_rejects_tampered_insufficient_role_and_double_click(
     assert replay.status_code == 409
 
 
-def test_dlq_record_and_replay_increments_counter(client: TestClient) -> None:
+def test_dlq_retry_requires_a_confirmed_match(client, test_settings, monkeypatch) -> None:
     ingest_res = client.post(
         "/api/v1/ingest",
         files={"file": ("corrupt.pdf", b"%PDF-1.4 timeout sample", "application/pdf")},
@@ -149,11 +149,19 @@ def test_dlq_record_and_replay_increments_counter(client: TestClient) -> None:
     assert dlq_res.status_code == 201
     event_id = dlq_res.json()["id"]
 
+    assert client.post(f"/api/v1/dlq/{event_id}/replay").status_code == 503
+    test_settings.n8n_webhook_base_url = "http://test.invalid"
+
+    async def accepted_without_processing(**kwargs):
+        assert kwargs["payload"]["invoice_id"] == invoice_id
+        return True
+
+    monkeypatch.setattr("app.routers.dlq.dispatch_to_n8n", accepted_without_processing)
     replay_res = client.post(f"/api/v1/dlq/{event_id}/replay")
     assert replay_res.status_code == 200
     replay_body = replay_res.json()
     assert replay_body["replay_count"] == 1
-    assert replay_body["resolved_at"] is not None
+    assert replay_body["resolved_at"] is None
 
     detail = client.get(f"/api/v1/invoices/{invoice_id}").json()
     actions = [entry["action"] for entry in detail["audit_entries"]]

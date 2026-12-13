@@ -9,6 +9,7 @@ from app.deps import get_extractor, get_storage
 from app.errors import DomainError, NotFoundError, StateConflictError
 from app.models import Invoice
 from app.services.allocations import lock_invoice
+from app.services.incidents import report_failure
 from app.ports.storage import StoragePort
 from app.schemas import ExtractedInvoicePayload, ReconcileResult
 from app.services.gemini_extractor import DocumentExtractorPort
@@ -78,6 +79,8 @@ async def run_reconciliation(
             db.rollback()
             raise
         invoice.status = "FAILED"
+        report_failure(db, invoice, message=exc.detail, retryable=exc.status_code >= 500,
+                       node="FastAPI 3-Way Reconcile")
         record_audit(
             db,
             invoice_id=invoice.id,

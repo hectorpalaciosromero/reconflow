@@ -33,6 +33,7 @@ class IngestResponse(BaseModel):
     status: str
     correlation_id: str
     n8n_dispatched: bool
+    workflow_configured: bool = False
 
 
 class LineMatchDetail(BaseModel):

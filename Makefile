@@ -13,7 +13,7 @@ logs:
 	docker compose logs -f --tail=100
 
 import-workflows:
-	docker compose exec -T n8n-main n8n import:workflow --separate --input=/opt/reconflow/workflows
+	sh workflows/scripts/import_workflows.sh
 
 test:
 	cd backend && pytest -v

@@ -78,6 +78,13 @@ class StateConflictError(DomainError):
         )
 
 
+class ExtractionUnavailable(DomainError):
+    def __init__(self) -> None:
+        super().__init__(status_code=503, error_type="https://reconflow.dev/errors/extraction-unavailable",
+                         title="Extraction temporarily unavailable",
+                         detail="Retry after the extraction provider becomes available.")
+
+
 class ExtractionError(DomainError):
     def __init__(self, detail: str) -> None:
         super().__init__(

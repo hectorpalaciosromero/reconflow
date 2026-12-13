@@ -17,6 +17,8 @@ from app.ports.dedup import DedupPort
 from app.ports.storage import StoragePort
 from app.schemas import IngestResponse
 from app.services.n8n_dispatcher import dispatch_to_n8n
+from app.services.allocations import lock_invoice
+from app.services.incidents import report_failure
 from app.services.reconciliation import record_audit
 
 router = APIRouter(prefix="/api/v1", tags=["Ingestion"])
@@ -33,7 +35,7 @@ async def ingest_document(
     dedup: DedupPort = Depends(get_dedup),
     settings: Settings = Depends(get_settings),
 ) -> IngestResponse:
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
     if not content:
         raise DomainError(
             status_code=400,
@@ -105,7 +107,11 @@ async def ingest_document(
         raise
 
     n8n_dispatched = False
-    if dispatch_workflow:
+    if dispatch_workflow and settings.n8n_webhook_base_url.strip():
+        uid = invoice.id
+        # Do not keep a connection checked out while the worker calls back into this API.
+        db.expunge(invoice)
+        db.rollback()
         n8n_dispatched = await dispatch_to_n8n(
             settings=settings,
             payload={
@@ -119,6 +125,13 @@ async def ingest_document(
             correlation_id=correlation_id,
         )
 
+        invoice = lock_invoice(db, uid)
+        if not n8n_dispatched and invoice.status in {"INGESTED", "FAILED"}:
+            report_failure(db, invoice, message="Workflow dispatch failed. Check n8n connectivity.",
+                           retryable=True, workflow="01-invoice-ingestion", node="Dispatch")
+            db.commit()
+            db.refresh(invoice)
+
     return IngestResponse(
         invoice_id=invoice.id,
         file_hash=file_hash,
@@ -126,4 +139,5 @@ async def ingest_document(
         status=invoice.status,
         correlation_id=correlation_id,
         n8n_dispatched=n8n_dispatched,
+        workflow_configured=bool(settings.n8n_webhook_base_url.strip()),
     )

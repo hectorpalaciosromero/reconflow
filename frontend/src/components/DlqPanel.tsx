@@ -43,19 +43,19 @@ export function DlqPanel({ events, onReplay, busy }: DlqPanelProps) {
               {ev.resolved_at ? (
                 <span className="text-emerald-300">REPLAYED ({new Date(ev.resolved_at).toLocaleTimeString()})</span>
               ) : (
-                <span className="text-amber-300">PENDING_REPLAY</span>
+                <span className="text-amber-300">{ev.raw_payload.retryable === false ? "MANUAL REVIEW" : "PENDING_REPLAY"}</span>
               )}
             </div>
           </div>
 
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || Boolean(ev.resolved_at) || ev.raw_payload.retryable === false}
             onClick={() => onReplay(ev.id)}
             className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-1.5 font-mono text-xs font-medium text-blue-200 transition hover:bg-[#3B82F6]/25 disabled:opacity-50"
           >
             <RotateCw className="h-3.5 w-3.5" />
-            Replay Event
+            {ev.resolved_at ? "Resolved" : ev.raw_payload.retryable === false ? "Check source" : "Replay Event"}
           </button>
         </div>
       ))}
