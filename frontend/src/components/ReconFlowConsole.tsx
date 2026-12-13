@@ -59,7 +59,9 @@ const SAMPLE_CLEAN_XML = `<?xml version="1.0" encoding="UTF-8"?>
 export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolean }) {
   const [mode, setMode] = useState<ConsoleMode>("sandbox");
   const [requiresAuth, setRequiresAuth] = useState(false);
-  const [account, setAccount] = useState<{ name: string; role: ApproverRole; restricted: boolean } | null>(null);
+  const [account, setAccount] = useState<{
+    name: string; role: ApproverRole; restricted: boolean; can_receive: boolean;
+  } | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
   const [invoices, setInvoices] = useState<InvoiceDetail[]>(() =>
     createInitialSandboxInvoices()
@@ -292,7 +294,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
             `F001-${Math.floor(1000 + Math.random() * 8999)}`
           );
           const file = new File([xmlUnique], "clean_invoice.xml", { type: "application/xml" });
-          await runLiveIngestAndReconcile(file, corrId, undefined, true);
+          await runLiveIngestAndReconcile(file, corrId);
         } else if (scenario === "duplicate-hash") {
           const dupFile = new File([SAMPLE_CLEAN_XML], "duplicate_clean.xml", {
             type: "application/xml",
@@ -358,7 +360,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       if (mode === "live") {
         setBusy(true);
         try {
-          await runLiveIngestAndReconcile(file, corrId);
+          await runLiveIngestAndReconcile(file, corrId, undefined, true);
         } finally {
           setBusy(false);
         }
@@ -427,6 +429,30 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
     },
     [invoices, mode, pushNotice, runLiveIngestAndReconcile]
   );
+
+  async function recordReceipt(invoiceId: string, data: FormData) {
+    if (mode !== "live" || busy) return;
+    setBusy(true);
+    try {
+      const response = await fetchBackend(`/api/reconflow/invoices/${invoiceId}/receipts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(data)),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        pushNotice({ tone: "error", title: "Receipt not posted", detail: result.detail ?? "Verify the receipt." });
+        return;
+      }
+      await loadLiveState();
+      pushNotice({ tone: "success", title: `Receipt ${result.number} recorded`,
+        detail: "Open Copilot to see the current balance. The original match is preserved." });
+    } catch {
+      pushNotice({ tone: "error", title: "Check receipt history", detail: "Verify the record before submitting again." });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const handleDecision = useCallback(
     async (
@@ -735,6 +761,7 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
                   : mode === "sandbox" && selectedInvoice?.invoice_number === "F002-000881"
                     && selectedInvoice.status === "NEEDS_REVIEW" ? () => setInvestigation("demo") : undefined}
                 verifiedRole={account?.role}
+                onReceive={mode === "live" && (!account || account.can_receive) ? recordReceipt : undefined}
                 onDecision={handleDecision}
                 busy={busy}
               />

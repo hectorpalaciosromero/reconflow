@@ -8,7 +8,7 @@ from app.access import Actor, invoice_access, operator, processing, reviewer
 from app.config import get_settings
 from app.errors import register_exception_handlers
 from app.logging_config import CorrelationIdMiddleware, configure_logging
-from app.routers import copilot, decisions, dlq, health, ingest, orders, reconcile, telegram
+from app.routers import copilot, decisions, dlq, health, ingest, orders, receipts, reconcile, telegram
 
 
 def create_app() -> FastAPI:
@@ -45,12 +45,13 @@ def create_app() -> FastAPI:
     app.include_router(ingest.router, dependencies=[Depends(operator)])
     app.include_router(reconcile.router, dependencies=[Depends(processing)])
     app.include_router(decisions.router, dependencies=[Depends(invoice_access)])
+    app.include_router(receipts.router, dependencies=[Depends(invoice_access)])
     app.include_router(dlq.router, dependencies=[Depends(processing)])
 
     @app.get("/api/v1/me")
     def session(actor: Actor = Depends(reviewer)):
         return {"name": actor.name, "role": actor.user.role if actor.user else None,
-                "restricted": actor.restricted}
+                "restricted": actor.restricted, "can_receive": actor.user.can_receive if actor.user else True}
 
     return app
 

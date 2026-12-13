@@ -431,7 +431,7 @@ export function runSandboxScenario(
     failed_node: "FastAPI 3-Way Reconcile",
     error_message:
       "RFC 9457 (422): Invoice total mismatch — Decimal audit rejected LLM output (expected 5310.00, reported 5999.00)",
-    raw_payload: { invoice_id: failedInv.id, filename: failedInv.filename },
+    raw_payload: { invoice_id: failedInv.id, filename: failedInv.filename, retryable: false },
     replay_count: 0,
     resolved_at: null,
     created_at: now,
@@ -466,6 +466,11 @@ export function applySandboxDecision(
     };
   }
 
+  if (decision === "APPROVE" && invoice.match_breakdown?.lines.some(
+    line => Number(line.billed_qty) > Math.min(Number(line.received_qty), Number(line.po_qty))
+  )) {
+    return { error: "409 Conflict: A posted receipt must cover every billed item." };
+  }
   const now = new Date().toISOString();
   const nextStatus = decision === "APPROVE" ? "APPROVED_EXCEPTION" : "REJECTED";
   const updated: InvoiceDetail = {

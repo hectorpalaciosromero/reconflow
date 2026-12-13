@@ -94,6 +94,7 @@ export function TopCommandBar({
               <button
                 type="button"
                 onClick={() => onModeChange("sandbox")}
+                disabled={busy}
                 className={`rounded px-2.5 py-1 font-mono text-[11px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B82F6] ${
                   mode === "sandbox"
                     ? "bg-[#1D283A] text-white"

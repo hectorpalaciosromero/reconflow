@@ -65,6 +65,7 @@ test("math-hallucination scenario marks invoice FAILED and appends DLQ event", (
   assert.equal(outcome.invoices[0].status, "FAILED");
   assert.equal(outcome.dlqEvents.length, 1);
   assert.equal(outcome.dlqEvents[0].replay_count, 0);
+  assert.equal(outcome.dlqEvents[0].raw_payload.retryable, false);
 });
 
 test("applySandboxDecision enforces role ceiling and blocks double-click replay", () => {
@@ -75,8 +76,11 @@ test("applySandboxDecision enforces role ceiling and blocks double-click replay"
   const rejectedRole = applySandboxDecision(mismatch, "APPROVE", "FINANCE_ANALYST", "try analyst");
   assert.ok(rejectedRole.error?.includes("403 Forbidden"));
 
-  // Finance Manager approves cleanly
-  const approved = applySandboxDecision(mismatch, "APPROVE", "FINANCE_MANAGER", "verified dock");
+  const short = applySandboxDecision(mismatch, "APPROVE", "FINANCE_MANAGER", "still short");
+  assert.match(short.error ?? "", /posted receipt/);
+  const covered = structuredClone(mismatch);
+  covered.match_breakdown!.lines[0].received_qty = "100";
+  const approved = applySandboxDecision(covered, "APPROVE", "FINANCE_MANAGER", "verified dock");
   assert.equal(approved.error, undefined);
   assert.equal(approved.updated?.status, "APPROVED_EXCEPTION");
 

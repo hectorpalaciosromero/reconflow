@@ -74,6 +74,29 @@ def test_new_receipt_preserves_total_limit_and_original_match(client, invoice, d
     assert client.get(invoice).json()["match_breakdown"]["lines"][0]["received_qty"] == "80"
 
 
+def test_post_receipt_requires_permission_then_allows_verified_approval(client, invoice, test_settings):
+    from tests.test_access import headers, user
+
+    person = user("wh-test", "FINANCE_MANAGER", [NOTE["order"]])
+    test_settings.reviewers = {"warehouse": person}
+    auth = headers("wh-test")
+    posting = dict(number="GR-SECOND", sku=NOTE["sku"], warehouse="Callao", quantity=20)
+    url = invoice + "/receipts"
+    assert client.post(url, json=posting, headers=auth).status_code == 403
+    person.can_receive = True
+    assert client.post(url, json={**posting, "quantity": 21}, headers=auth).status_code == 409
+    assert client.post(url, json={**posting, "quantity": 10}, headers=auth).status_code == 201
+    assert client.post(url, json={**posting, "quantity": 10}, headers=auth).status_code == 409
+    assert client.post(url, json={**posting, "number": "GR-3", "quantity": 10}, headers=auth).status_code == 201
+    assert client.get(invoice + "/case", headers=auth).json()["lines"][0]["pending"] == "0"
+    assert client.get(invoice, headers=auth).json()["status"] == "NEEDS_REVIEW"
+    token = client.post(invoice + "/review-token", headers=auth).json()["token"]
+    result = client.post(invoice + "/decision", headers=auth, json={
+        "decision": "APPROVE", "token": token, "approver_id": "ignored", "approver_role": "FINANCE_MANAGER"})
+    assert result.json()["status"] == "APPROVED_EXCEPTION"
+    assert client.post(url, json=posting, headers=auth).status_code == 409
+
+
 def test_unknown_not_ready_and_invalid_inputs(client, invoice):
     assert client.get(f"/api/v1/invoices/{uuid4()}/case").status_code == 404
     new = client.post("/api/v1/ingest", files={"file": ("new.pdf", b"new", "application/pdf")},

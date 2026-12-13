@@ -16,6 +16,7 @@ import { StatusBadge } from "./StatusBadge";
 
 interface TraceabilityInspectorProps {
   verifiedRole?: ApproverRole;
+  onReceive?: (invoiceId: string, data: FormData) => Promise<void>;
   invoice: InvoiceDetail | null;
   onInvestigate?: () => void;
   onDecision: (
@@ -29,6 +30,7 @@ interface TraceabilityInspectorProps {
 
 export function TraceabilityInspector({
   verifiedRole,
+  onReceive,
   invoice,
   onInvestigate,
   onDecision,
@@ -140,7 +142,47 @@ export function TraceabilityInspector({
         </button>
       )}
 
-      {/* Interactive HITL Telegram Card Preview */}
+      {onReceive && invoice.status === "NEEDS_REVIEW" && invoice.match_breakdown?.lines.some(
+        line => Number(line.billed_qty) > Number(line.received_qty)
+      ) && (
+        <details className="rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm">
+          <summary className="cursor-pointer py-3 text-teal-200">Record a warehouse receipt</summary>
+          <p className="mb-3 text-xs text-slate-400">
+            Enter a verified delivery. Posting updates the receiving log and leaves the review open.
+          </p>
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            void onReceive(invoice.id, new FormData(form));
+            form.reset();
+          }}>
+            <fieldset disabled={busy} className="mb-3 grid gap-3 text-xs text-slate-300 sm:grid-cols-2">
+              <label>Item
+                <select name="sku" required className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2">
+                  {invoice.match_breakdown.lines.filter(line => Number(line.billed_qty) > Number(line.received_qty))
+                    .map(line => <option key={line.sku}>{line.sku}</option>)}
+                </select>
+              </label>
+              <label>Quantity received
+                <input type="number" name="quantity" step="0.0001" min="0.0001" required
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" />
+              </label>
+              <label>Receipt number
+                <input name="number" maxLength={64} required
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" />
+              </label>
+              <label>Warehouse
+                <input name="warehouse" maxLength={80} required
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" />
+              </label>
+              <button type="submit" className="rounded-md bg-teal-300 px-3 py-2 font-medium text-slate-950">
+                Post receipt
+              </button>
+            </fieldset>
+          </form>
+        </details>
+      )}
+
       {invoice.status === "NEEDS_REVIEW" && (
         <section
           aria-label="Human-in-the-Loop Approval"
@@ -205,7 +247,7 @@ export function TraceabilityInspector({
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" />
-              Reject to Supplier
+              Reject invoice
             </button>
           </div>
         </section>

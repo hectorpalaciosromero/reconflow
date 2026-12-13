@@ -14,6 +14,7 @@ class Reviewer(BaseModel):
     role: Literal["FINANCE_ANALYST", "FINANCE_MANAGER", "CFO"]
     orders: list[str] = Field(min_length=1)
     telegram_id: int | None = Field(default=None, gt=0)
+    can_receive: bool = False
 
 
 class Settings(BaseSettings):

@@ -15,7 +15,7 @@ export function DlqPanel({ events, onReplay, busy }: DlqPanelProps) {
       <div className="rounded-lg border border-[#1F2733] bg-[#10141B] p-10 text-center">
         <p className="text-sm font-medium text-[#D2DCE8]">Dead Letter Queue is empty</p>
         <p className="mt-1 text-xs text-[#7D8B9D]">
-          Trigger &ldquo;4. Math Error / DLQ&rdquo; to inspect Error Trigger persistence and replay.
+          Processing failures appear here with the next step for recovery.
         </p>
       </div>
     );
