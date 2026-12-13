@@ -12,11 +12,11 @@ def upload(client, body):
     return response.json()["invoice_id"]
 
 
-def match(client, number, qty, price=35):
-    uid = upload(client, number.encode())
+def match(client, number, qty, price=35, *, sku="SKU-BEARING-12", tax=0):
+    uid = upload(client, f"{number} {sku} {qty} {price} {tax}".encode())
     payload = dict(invoice_number=number, po_number="PO-2026-1001", supplier_tax_id="20601234567",
-                   items=[dict(sku="SKU-BEARING-12", quantity=qty, unit_price=price, line_total=qty*price)],
-                   subtotal_amount=qty*price, tax_amount=0, total_amount=qty*price)
+                   items=[dict(sku=sku, quantity=qty, unit_price=price, line_total=qty*price)],
+                   subtotal_amount=qty*price, tax_amount=tax, total_amount=qty*price + tax)
     result = client.post("/api/v1/reconcile/" + uid, json=payload)
     assert result.status_code == 200
     return uid, result.json()
@@ -73,3 +73,26 @@ def test_rejected_correction_can_be_presented_again(client):
     corrected = upload(client, build_clean_ubl_xml(invoice_number="ADJUST"))
     result = client.post("/api/v1/reconcile/" + corrected)
     assert result.json()["status"] == "AUTO_APPROVED"
+
+
+@pytest.mark.parametrize("price, tax, conflict", [
+    (35.2, 126, "TOTAL_EXCEEDS_ORDER_BALANCE"),
+    (34.9, 127, "TAX_EXCEEDS_ORDER_BALANCE"),
+])
+def test_order_budgets_apply_across_distinct_skus(client, price, tax, conflict):
+    assert match(client, "FIRST", 50, tax=315)[1]["status"] == "AUTO_APPROVED"
+    uid, blocked = match(client, "NEXT", 20, price, sku="SKU-SEAL-08", tax=tax)
+    assert blocked["status"] == "NEEDS_REVIEW"
+    assert blocked["discrepancies"] == [conflict]
+    assert client.get(f"/api/v1/invoices/{uid}/case").json()["flags"] == [conflict]
+    assert decide(client, uid, blocked, "APPROVE").status_code == 409
+    assert decide(client, uid, blocked, "REJECT").status_code == 200
+    assert match(client, "NEXT", 20, sku="SKU-SEAL-08", tax=126)[1]["status"] == "AUTO_APPROVED"
+
+
+def test_recheck_monetary_balance_when_another_invoice_was_approved(client):
+    uid, waiting = match(client, "HOLD", 20, 36, sku="SKU-SEAL-08", tax=126)
+    assert "TOTAL_EXCEEDS_ORDER_BALANCE" not in waiting["discrepancies"]
+    assert match(client, "OTHER", 50, tax=315)[1]["status"] == "AUTO_APPROVED"
+    assert "TOTAL_EXCEEDS_ORDER_BALANCE" in client.get(f"/api/v1/invoices/{uid}/case").json()["flags"]
+    assert decide(client, uid, waiting, "APPROVE").status_code == 409

@@ -11,7 +11,7 @@ from app.config import Settings
 from app.errors import NotFoundError, StateConflictError
 from app.models import Invoice, PurchaseOrder
 from app.schemas import LineMatchDetail
-from app.services.allocations import allocated
+from app.services.allocations import allocated, recorded_tax
 from app.services.hmac_tokens import required_role_for_amount
 from app.services.reconciliation import _aggregate_received_quantities
 
@@ -77,7 +77,8 @@ def load_case(db: Session, invoice_id: UUID, settings: Settings) -> CaseFile:
     if order is None:
         raise NotFoundError("PurchaseOrder", inv.po_number or "")
     received = _aggregate_received_quantities(order.receipts)
-    used = allocated(db, order.po_number, inv.id)
+    balance = allocated(db, order.po_number, inv.id)
+    used = balance.quantities
     lines: list[CaseLine] = []
     changed = False
     seen: set[str] = set()
@@ -101,6 +102,8 @@ def load_case(db: Session, invoice_id: UUID, settings: Settings) -> CaseFile:
     # Match-level messages can include tax IDs. Only expose allowlisted codes.
     flags = [code.partition(":")[0] for code in match["discrepancies"]
              if code.partition(":")[0] in {"SUPPLIER_TAX_MISMATCH", "CURRENCY_MISMATCH"}]
+    if inv.status == "NEEDS_REVIEW" and inv.currency == order.currency.upper():
+        flags.extend(balance.conflicts(order, inv.computed_total, recorded_tax(inv.extracted_payload)))
     if "effective_auto_limit" not in match:
         # Older matches only recorded the exact threshold when the amount exceeded it.
         for code in match["discrepancies"]:

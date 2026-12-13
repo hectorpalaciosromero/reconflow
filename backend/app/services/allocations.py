@@ -1,6 +1,7 @@
 """Serialize business identity and receipt allocation in the reconciliation transaction."""
 from collections import defaultdict
-from decimal import Decimal
+from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
 from uuid import UUID
 
@@ -50,13 +51,37 @@ def check_identity(db: Session, invoice_id: UUID, supplier: str, number: str) ->
         raise StateConflictError("This supplier invoice is already approved or awaiting review.")
 
 
-def allocated(db: Session, order: str, exclude: UUID) -> dict[str, Decimal]:
+@dataclass
+class Allocation:
+    quantities: dict[str, Decimal] = field(default_factory=lambda: defaultdict(Decimal))
+    total: Decimal = Decimal(0)
+    tax: Decimal = Decimal(0)
+
+    def conflicts(self, order: PurchaseOrder, total: Decimal, tax: Decimal) -> list[str]:
+        flags = []
+        if self.total + total > order.total_amount:
+            flags.append("TOTAL_EXCEEDS_ORDER_BALANCE")
+        if self.tax + tax.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) > order.tax_amount:
+            flags.append("TAX_EXCEEDS_ORDER_BALANCE")
+        return flags
+
+
+def recorded_tax(payload: dict | None) -> Decimal:
+    if not payload or payload.get("tax_amount") is None:
+        raise StateConflictError("Check the tax amount on an earlier invoice before continuing.")
+    return Decimal(str(payload["tax_amount"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def allocated(db: Session, order: str, exclude: UUID) -> Allocation:
     """Approved invoice lines are the ledger, including invoices from earlier releases."""
-    quantities: dict[str, Decimal] = defaultdict(Decimal)
-    for match in db.scalars(select(Invoice.match_breakdown).where(
-            Invoice.po_number == order, Invoice.id != exclude, Invoice.status.in_(APPROVED))):
-        if not match or not match.get("lines"):
-            raise StateConflictError("An earlier approval needs a manual quantity check.")
+    used = Allocation()
+    rows = db.execute(select(Invoice.match_breakdown, Invoice.computed_total, Invoice.extracted_payload)
+                      .where(Invoice.po_number == order, Invoice.id != exclude, Invoice.status.in_(APPROVED)))
+    for match, total, payload in rows:
+        if not match or not match.get("lines") or total is None:
+            raise StateConflictError("An earlier approval needs a manual balance check.")
+        used.total += total
+        used.tax += recorded_tax(payload)
         for row in match["lines"]:
-            quantities[row["sku"]] += Decimal(str(row["billed_qty"]))
-    return dict(quantities)
+            used.quantities[row["sku"]] += Decimal(str(row["billed_qty"]))
+    return used

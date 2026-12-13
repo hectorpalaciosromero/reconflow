@@ -28,7 +28,7 @@ from app.schemas import (
     ReconcileResult,
     SignedDecisionRequest,
 )
-from app.services.allocations import allocated, check_identity, lock_invoice, lock_order
+from app.services.allocations import allocated, check_identity, lock_invoice, lock_order, recorded_tax
 from app.services.incidents import close_incident
 from app.services.hmac_tokens import (
     assert_role_authorized,
@@ -135,7 +135,8 @@ def reconcile_invoice(
 
     check_identity(db, invoice.id, payload.supplier_tax_id, payload.invoice_number)
     po = lock_order(db, payload.po_number)
-    used = allocated(db, po.po_number, invoice.id)
+    balance = allocated(db, po.po_number, invoice.id)
+    used = balance.quantities
 
     receipts = list(db.scalars(select(GoodsReceipt).where(GoodsReceipt.po_id == po.id)))
     received_by_sku = _aggregate_received_quantities(receipts)
@@ -199,6 +200,8 @@ def reconcile_invoice(
     computed_total = _q(payload.total_amount)
     expected_total = _q(po.total_amount)
     variance_amount = _q(computed_total - expected_total)
+    if po.currency.upper() == payload.currency.upper():
+        discrepancies.extend(balance.conflicts(po, computed_total, payload.tax_amount))
 
     effective_auto_limit = min(settings.auto_approve_max_amount, po.auto_approve_limit)
     if computed_total > effective_auto_limit:
@@ -326,13 +329,16 @@ def apply_signed_decision(
         order = lock_order(db, invoice.po_number or "")
         posted = _aggregate_received_quantities(list(db.scalars(
             select(GoodsReceipt).where(GoodsReceipt.po_id == order.id))))
-        used = allocated(db, order.po_number, invoice.id)
+        balance = allocated(db, order.po_number, invoice.id)
+        used = balance.quantities
         quantities = _index_po_items(order)[0]
         match = invoice.match_breakdown or {}
         if not match.get("lines") or invoice.currency != order.currency.upper():
             raise StateConflictError("Verify the currency and order lines before approval.")
         if (invoice.supplier_tax_id or "").strip() != order.supplier_tax_id.strip():
             raise StateConflictError("Verify the supplier against the order before approval.")
+        if balance.conflicts(order, invoice_amount, recorded_tax(invoice.extracted_payload)):
+            raise StateConflictError("The total or tax exceeds the remaining purchase order balance.")
         for line in match["lines"]:
             sku = line["sku"]
             used[sku] = used.get(sku, Decimal(0)) + Decimal(str(line["billed_qty"]))

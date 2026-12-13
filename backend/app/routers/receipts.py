@@ -43,7 +43,7 @@ def post_receipt(invoice_id: UUID, posting: Posting, actor: Actor = Depends(revi
                   if item["sku"] == posting.sku), Decimal(0))
     receipts = list(db.scalars(select(GoodsReceipt).where(GoodsReceipt.po_id == order.id)))
     posted = _aggregate_received_quantities(receipts).get(posting.sku, Decimal(0))
-    used = allocated(db, order.po_number, invoice.id).get(posting.sku, Decimal(0))
+    used = allocated(db, order.po_number, invoice.id).quantities.get(posting.sku, Decimal(0))
     available = max(Decimal(0), posted - used)
     if not line or posting.quantity + posted > line["quantity"] or posting.quantity + available > billed:
         raise StateConflictError("Quantity exceeds the outstanding item or purchase order balance.")
