@@ -4,6 +4,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import SessionLocal
 from app.models import GoodsReceipt, PurchaseOrder
 
@@ -109,6 +110,13 @@ def seed_reference_data(db: Session) -> None:
     db.commit()
 
 
-if __name__ == "__main__":
+def seed_development_database() -> None:
+    if get_settings().app_env == "production":
+        logger.info("Skipping demo purchase orders in production")
+        return
     with SessionLocal() as session:
         seed_reference_data(session)
+
+
+if __name__ == "__main__":
+    seed_development_database()

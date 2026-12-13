@@ -1,0 +1,40 @@
+{
+  "po_number": "PO-EXAMPLE-06",
+  "supplier_name": "Demo Components",
+  "supplier_tax_id": "20601234567",
+  "currency": "USD",
+  "expected_items": [
+    {
+      "sku": "SKU-BEARING-12",
+      "quantity": "50",
+      "unit_price": "35.00",
+      "description": "Industrial Steel Bearing 12mm"
+    },
+    {
+      "sku": "SKU-SEAL-08",
+      "quantity": "20",
+      "unit_price": "35.00",
+      "description": "High-Pressure Hydraulic Seal"
+    }
+  ],
+  "subtotal_amount": "2450.00",
+  "tax_amount": "441.00",
+  "total_amount": "2891.00",
+  "auto_approve_limit": "5000.00",
+  "receipts": [
+    {
+      "receipt_number": "GR-EXAMPLE-06",
+      "warehouse_location": "WH-DEMO",
+      "received_items": [
+        {
+          "sku": "SKU-BEARING-12",
+          "quantity": "50"
+        },
+        {
+          "sku": "SKU-SEAL-08",
+          "quantity": "20"
+        }
+      ]
+    }
+  ]
+}
