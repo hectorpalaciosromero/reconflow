@@ -16,7 +16,7 @@ import { StatusBadge } from "./StatusBadge";
 
 interface TraceabilityInspectorProps {
   verifiedRole?: ApproverRole;
-  onReceive?: (invoiceId: string, data: FormData) => Promise<void>;
+  onReceive?: (invoiceId: string, data: FormData) => Promise<boolean>;
   invoice: InvoiceDetail | null;
   onInvestigate?: () => void;
   onDecision: (
@@ -150,11 +150,10 @@ export function TraceabilityInspector({
           <p className="mb-3 text-xs text-slate-400">
             Enter a verified delivery. Posting updates the receiving log and leaves the review open.
           </p>
-          <form onSubmit={(e) => {
+          <form onSubmit={async (e) => {
             e.preventDefault();
             const form = e.currentTarget;
-            void onReceive(invoice.id, new FormData(form));
-            form.reset();
+            if (await onReceive(invoice.id, new FormData(form))) form.reset();
           }}>
             <fieldset disabled={busy} className="mb-3 grid gap-3 text-xs text-slate-300 sm:grid-cols-2">
               <label>Item

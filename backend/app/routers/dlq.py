@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.access import operator
+from app.access import Actor, operator
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.errors import NotFoundError, StateConflictError
@@ -48,8 +48,9 @@ def record_dlq_event(payload: DLQCreateRequest, db: Session = Depends(get_db)) -
     return event
 
 
-@router.post("/{event_id}/replay", response_model=DLQEventOut, dependencies=[Depends(operator)])
-async def replay_dlq_event(event_id: uuid.UUID, db: Session = Depends(get_db),
+@router.post("/{event_id}/replay", response_model=DLQEventOut)
+async def replay_dlq_event(event_id: uuid.UUID, actor: Actor = Depends(operator),
+                           db: Session = Depends(get_db),
                            settings: Settings = Depends(get_settings)) -> DeadLetterEvent:
     if db.get_bind().dialect.name == "sqlite":
         db.execute(update(DeadLetterEvent).where(DeadLetterEvent.id == event_id).values(id=DeadLetterEvent.id))
@@ -80,7 +81,7 @@ async def replay_dlq_event(event_id: uuid.UUID, db: Session = Depends(get_db),
     event.raw_payload = {k: v for k, v in event.raw_payload.items() if k != "lease_until"}
     if current.status in {"AUTO_APPROVED", "NEEDS_REVIEW", "APPROVED_EXCEPTION", "REJECTED"}:
         event.resolved_at = event.resolved_at or datetime.now(timezone.utc)
-    record_audit(db, invoice_id=invoice_id, stage="DLQ", actor="OPERATOR:CONSOLE",
+    record_audit(db, invoice_id=invoice_id, stage="DLQ", actor=actor.name,
                  action="DLQ_REPLAY_TRIGGERED", correlation_id=correlation,
                  details={"dlq_event_id": str(event.id), "replay_count": event.replay_count,
                           "n8n_dispatched": dispatched, "resolved": bool(event.resolved_at)})

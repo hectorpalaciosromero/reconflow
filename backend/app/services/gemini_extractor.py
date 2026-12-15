@@ -93,7 +93,7 @@ class GeminiExtractor:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
                 response = await client.post(url, headers={"x-goog-api-key": self.api_key}, json=request_body)
         except httpx.HTTPError as exc:
             raise ExtractionUnavailable() from exc

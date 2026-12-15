@@ -5,7 +5,8 @@
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
-    "saveExecutionProgress": false
+    "saveExecutionProgress": false,
+    "saveDataErrorExecution": "none"
   },
   "nodes": [
     {

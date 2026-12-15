@@ -430,8 +430,8 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
     [invoices, mode, pushNotice, runLiveIngestAndReconcile]
   );
 
-  async function recordReceipt(invoiceId: string, data: FormData) {
-    if (mode !== "live" || busy) return;
+  async function recordReceipt(invoiceId: string, data: FormData): Promise<boolean> {
+    if (mode !== "live" || busy) return false;
     setBusy(true);
     try {
       const response = await fetchBackend(`/api/reconflow/invoices/${invoiceId}/receipts`, {
@@ -442,13 +442,15 @@ export function ReconFlowConsole({ initialDemo = false }: { initialDemo?: boolea
       const result = await response.json();
       if (!response.ok) {
         pushNotice({ tone: "error", title: "Receipt not posted", detail: result.detail ?? "Verify the receipt." });
-        return;
+        return false;
       }
       await loadLiveState();
       pushNotice({ tone: "success", title: `Receipt ${result.number} recorded`,
         detail: "Open Copilot to see the current balance. The original match is preserved." });
+      return true;
     } catch {
       pushNotice({ tone: "error", title: "Check receipt history", detail: "Verify the record before submitting again." });
+      return false;
     } finally {
       setBusy(false);
     }

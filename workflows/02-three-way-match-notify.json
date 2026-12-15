@@ -6,7 +6,8 @@
     "executionOrder": "v1",
     "errorWorkflow": "04-dlq-error-handler",
     "saveExecutionProgress": false,
-    "saveDataSuccessExecution": "none"
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
   },
   "nodes": [
     {
